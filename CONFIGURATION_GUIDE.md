@@ -1127,12 +1127,22 @@ ServerOwner
 
 | 字段 | 类型 | 代码默认 | 说明 |
 | --- | --- | --- | --- |
-| `attack.autoAttack` | boolean | `false` | 是否自动攻击附近目标 |
-| `attack.attackRange` | number | `3` | 攻击半径 |
-| `attack.attackInterval` | integer | `2000` | 自动攻击轮询间隔，毫秒 |
+| `attack.autoAttack` | boolean | `false` | 启动后是否自动进入 `attack interval` 持续攻击 |
+| `attack.range` | number | `null` | 射线选目标距离（格）；`null` 时创造 5.0 / 其他 4.5。服务端攻击包只校验眼睛→实体碰撞箱最近点 ≤ 6.0，超出部分不会生效 |
+| `attack.intervalTicks` | integer | `null` | 持续攻击间隔（游戏刻，≥1）；`null` 时由 `attack.attackInterval` 毫秒换算（`round(ms/50)`，最少 1） |
+| `attack.attackRange` | number | `3` | 仅用于 `attack @n` 的“最近实体”选取半径 |
+| `attack.attackInterval` | integer | `2000` | 旧字段：仅在 `attack.intervalTicks` 未设置时作为毫秒回退 |
 | `attack.targetFilter.excludePlayers` | boolean | `false` | 是否排除玩家 |
 | `attack.targetFilter.excludeItems` | boolean | `true` | 是否排除掉落物与经验球 |
 | `attack.targetFilter.targetTypes` | string[] | `[]` | 目标类型白名单 |
+
+攻击目标选取口径（对齐 Carpet 假人）：
+
+- 只攻击 **LivingEntity**（玩家/生物/盔甲架等）；掉落物、经验球、船、抛射物一律不选，攻击它们会被服务端以 `invalid_entity_attacked` 直接断开。
+- 射线从眼睛出发沿当前视线方向，距离取 `attack.range`；**被方块挡住的目标不会命中，也不会发攻击包**。
+- **不会自动转向**：`attack interval` 只攻击正对着的目标；需要自动转向请用 `attack @n`，或先用 `look` 瞄准。
+- `attack continuous` 按 Carpet 语义对实体是空操作（Carpet 中它只用于连续挖方块），持续攻击请用 `attack interval <n>`。
+- `stop` 命令会同时停止自动攻击。
 
 `targetTypes` 匹配规则：
 

@@ -128,6 +128,8 @@ class CommandDispatcher {
       withCapability('eat <物品id>', { inventoryHandling: true }),
       withCapability('autoeat [on|off|status]', { inventoryHandling: true }),
       '  treefarm start <x> <y> <z> | treefarm stop | treefarm status',
+      withCapability('attack [once|interval <ticks>|stop]', { entityHandling: true }),
+      withCapability('attack continuous (Carpet 语义: 不攻击实体)', { entityHandling: true }),
       withCapability('attack @n', { entityHandling: true }),
       withCapability('interact @n', { entityHandling: true }),
       withCapability('useblock <x> <y> <z>', { terrainHandling: true }),
@@ -472,12 +474,27 @@ class CommandDispatcher {
       return this.eatFeature.handleAutoEatCommand(context, lowerParts[1] || 'status');
     }
 
-    if (command === 'attack' && lowerParts[1] === '@n' && rawParts.length === 2) {
-      if (!this.ensureEntityHandling(context, 'attack @n')) {
+    if (command === 'attack') {
+      const attackSub = String(lowerParts[1] || '').toLowerCase();
+
+      if (attackSub === 'stop' || attackSub === 'off') {
+        return this.attackFeature.handleAttackCommand(context, rawParts);
+      }
+
+      if (attackSub === '@n') {
+        if (!this.ensureEntityHandling(context, 'attack @n')) {
+          return true;
+        }
+
+        return this.attackFeature.handleAttackCommand(context, rawParts);
+      }
+
+      const attackLabel = attackSub ? `attack ${attackSub}` : 'attack';
+      if (!this.ensureEntityHandling(context, attackLabel)) {
         return true;
       }
 
-      return this.attackFeature.handleAttackNearestCommand(context);
+      return this.attackFeature.handleAttackCommand(context, rawParts);
     }
 
     if ((command === 'interact' || command === 'activate') && lowerParts[1] === '@n' && rawParts.length === 2) {

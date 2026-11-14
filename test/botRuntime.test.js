@@ -230,7 +230,8 @@ test('BotRuntime exposes action and restart state in summaries', () => {
     scriptRunning: true,
     autoEatEnabled: false,
     autoEating: false,
-    treeFarming: false
+    treeFarming: false,
+    attacking: false
   });
   assert.deepEqual(summary.capabilities, {
     entityHandling: true,

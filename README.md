@@ -55,6 +55,10 @@
 - `fish`
 - `eat <itemId>`
 - `attack @n`
+- `attack once`（沿视线攻击一次）
+- `attack interval <ticks>`（每 n 游戏刻持续攻击；Carpet 假人 `attack interval` 语义）
+- `attack continuous`（Carpet 语义：仅用于连续挖方块，本项目不挖方块，因此不会攻击实体）
+- `attack stop`（停止自动攻击）
 - `interact @n`
 - `useblock <x> <y> <z>`
 - `cuseblock <x> <y> <z>`
@@ -90,6 +94,8 @@
 - `capabilities.terrainHandling`
 - `trustedPlayersFile`
 - `attack.autoAttack`
+- `attack.range`
+- `attack.intervalTicks`
 - `blockBreakDetection`
 - `monitoring`
 - `logging.logToFile`

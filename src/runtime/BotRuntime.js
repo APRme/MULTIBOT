@@ -3083,6 +3083,7 @@ class BotRuntime {
     }
 
     this.fishFeature.stop();
+    this.attackFeature.stop();
     this.rideFeature.stop();
     this.autoEatController.stop();
     this.treeFarmFeature.stop();
@@ -3220,6 +3221,7 @@ class BotRuntime {
     const scriptState = this.scriptFeature.getState ? this.scriptFeature.getState() : {};
     const autoEatState = this.autoEatController && this.autoEatController.getState ? this.autoEatController.getState() : {};
     const treeFarmState = this.treeFarmFeature && this.treeFarmFeature.getState ? this.treeFarmFeature.getState() : {};
+    const attackState = this.attackFeature && this.attackFeature.getState ? this.attackFeature.getState() : {};
 
     return {
       fishing: fishState.isFishing === true,
@@ -3231,7 +3233,8 @@ class BotRuntime {
       scriptRunning: scriptState.isRunning === true,
       autoEatEnabled: autoEatState.enabled === true,
       autoEating: autoEatState.eating === true,
-      treeFarming: treeFarmState.isRunning === true
+      treeFarming: treeFarmState.isRunning === true,
+      attacking: attackState.attacking === true
     };
   }
 

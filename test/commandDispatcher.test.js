@@ -70,6 +70,59 @@ test('CommandDispatcher lockstatus reports no online bots when list is empty', a
   assert.match(context.messages[0].message, /当前没有在线 bot/);
 });
 
+test('CommandDispatcher 路由 attack 子命令', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls);
+  const context = createContext();
+
+  await dispatcher.dispatch('attack', context);
+  await dispatcher.dispatch('attack once', context);
+  await dispatcher.dispatch('attack interval 5', context);
+  await dispatcher.dispatch('attack continuous', context);
+  await dispatcher.dispatch('attack stop', context);
+
+  assert.deepEqual(calls, [
+    ['attackCommand', ''],
+    ['attackCommand', 'once'],
+    ['attackCommand', 'interval 5'],
+    ['attackCommand', 'continuous'],
+    ['attackCommand', 'stop']
+  ]);
+});
+
+test('CommandDispatcher attack 子命令受 entityHandling 门禁', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    capabilities: {
+      entityHandling: false,
+      terrainHandling: true,
+      inventoryHandling: true
+    }
+  });
+  const context = createContext();
+
+  await dispatcher.dispatch('attack interval 5', context);
+
+  assert.deepEqual(calls, []);
+  assert.ok(context.messages.some((entry) => entry.type === 'error' && entry.message.includes('无法执行 attack interval')));
+});
+
+test('CommandDispatcher attack stop 不依赖 entityHandling 门禁', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    capabilities: {
+      entityHandling: false,
+      terrainHandling: true,
+      inventoryHandling: true
+    }
+  });
+  const context = createContext();
+
+  await dispatcher.dispatch('attack stop', context);
+
+  assert.deepEqual(calls, [['attackCommand', 'stop']]);
+});
+
 function createDispatcher(calls, overrides = {}) {
   const capabilities = overrides.capabilities || {
     entityHandling: true,
@@ -185,6 +238,21 @@ function createDispatcher(calls, overrides = {}) {
       async handleAttackNearestCommand() {
         calls.push(['attack']);
         return true;
+      },
+      async handleAttackCommand(context, parts) {
+        const sub = String((parts && parts[1]) || '').toLowerCase();
+        if (sub === '@n') {
+          return this.handleAttackNearestCommand(context);
+        }
+
+        calls.push(['attackCommand', (parts || []).slice(1).join(' ')]);
+        return true;
+      },
+      getState() {
+        return { mode: 'idle', attacking: false };
+      },
+      stop() {
+        calls.push(['attackStop']);
       },
       ...(overrides.attackFeature || {})
     },

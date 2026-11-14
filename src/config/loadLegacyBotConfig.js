@@ -95,6 +95,18 @@ function normalizeBoolean(value, fallbackValue) {
   return fallbackValue;
 }
 
+function normalizeOptionalPositiveNumber(value, fallbackValue = null) {
+  if (value === undefined || value === null || value === '') return fallbackValue;
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue;
+}
+
+function normalizeOptionalPositiveInteger(value, fallbackValue = null) {
+  if (value === undefined || value === null || value === '') return fallbackValue;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackValue;
+}
+
 function normalizeSchedulerIntervalUnit(value) {
   const normalizedValue = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (['second', 'seconds', 'sec', 'secs', 's'].includes(normalizedValue)) return 'seconds';
@@ -220,6 +232,8 @@ function getDefaultLegacyConfig() {
     ScriptScheduler: getDefaultScriptSchedulerConfig(),
     attack: {
       autoAttack: false,
+      range: null,
+      intervalTicks: null,
       attackRange: 3,
       attackInterval: 2000,
       targetFilter: {
@@ -394,6 +408,14 @@ function normalizeLegacyConfig(rawConfig, defaultConfig = getDefaultLegacyConfig
     attack: {
       ...defaultConfig.attack,
       ...(isPlainObject(rawConfig.attack) ? rawConfig.attack : {}),
+      range: normalizeOptionalPositiveNumber(
+        rawConfig.attack?.range,
+        defaultConfig.attack.range
+      ),
+      intervalTicks: normalizeOptionalPositiveInteger(
+        rawConfig.attack?.intervalTicks,
+        defaultConfig.attack.intervalTicks
+      ),
       targetFilter: {
         ...defaultConfig.attack.targetFilter,
         ...(isPlainObject(rawConfig.attack?.targetFilter) ? rawConfig.attack.targetFilter : {})
