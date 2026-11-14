@@ -129,7 +129,7 @@ class CommandDispatcher {
       withCapability('autoeat [on|off|status]', { inventoryHandling: true }),
       '  treefarm start <x> <y> <z> | treefarm stop | treefarm status',
       withCapability('attack [once|interval <ticks>|stop]', { entityHandling: true }),
-      withCapability('attack continuous (Carpet 语义: 不攻击实体)', { entityHandling: true }),
+      withCapability('attack continuous (持续挖准星方块)', { terrainHandling: true }),
       withCapability('attack @n', { entityHandling: true }),
       withCapability('interact @n', { entityHandling: true }),
       withCapability('useblock <x> <y> <z>', { terrainHandling: true }),
@@ -481,15 +481,17 @@ class CommandDispatcher {
         return this.attackFeature.handleAttackCommand(context, rawParts);
       }
 
-      if (attackSub === '@n') {
-        if (!this.ensureEntityHandling(context, 'attack @n')) {
+      if (attackSub === 'continuous' || attackSub === 'cont') {
+        if (!this.ensureCapabilities(context, 'attack continuous', { terrainHandling: true })) {
           return true;
         }
 
         return this.attackFeature.handleAttackCommand(context, rawParts);
       }
 
-      const attackLabel = attackSub ? `attack ${attackSub}` : 'attack';
+      const attackLabel = attackSub === '@n'
+        ? 'attack @n'
+        : (attackSub ? `attack ${attackSub}` : 'attack');
       if (!this.ensureEntityHandling(context, attackLabel)) {
         return true;
       }

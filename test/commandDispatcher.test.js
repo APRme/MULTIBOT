@@ -123,6 +123,39 @@ test('CommandDispatcher attack stop 不依赖 entityHandling 门禁', async () =
   assert.deepEqual(calls, [['attackCommand', 'stop']]);
 });
 
+test('CommandDispatcher attack continuous 需要 terrainHandling', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    capabilities: {
+      entityHandling: true,
+      terrainHandling: false,
+      inventoryHandling: true
+    }
+  });
+  const context = createContext();
+
+  await dispatcher.dispatch('attack continuous', context);
+
+  assert.deepEqual(calls, []);
+  assert.ok(context.messages.some((entry) => entry.type === 'error' && entry.message.includes('无法执行 attack continuous')));
+});
+
+test('CommandDispatcher attack continuous 在仅地形开启时可用', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    capabilities: {
+      entityHandling: false,
+      terrainHandling: true,
+      inventoryHandling: true
+    }
+  });
+  const context = createContext();
+
+  await dispatcher.dispatch('attack continuous', context);
+
+  assert.deepEqual(calls, [['attackCommand', 'continuous']]);
+});
+
 function createDispatcher(calls, overrides = {}) {
   const capabilities = overrides.capabilities || {
     entityHandling: true,

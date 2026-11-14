@@ -1141,8 +1141,10 @@ ServerOwner
 - 只攻击 **LivingEntity**（玩家/生物/盔甲架等）；掉落物、经验球、船、抛射物一律不选，攻击它们会被服务端以 `invalid_entity_attacked` 直接断开。
 - 射线从眼睛出发沿当前视线方向，距离取 `attack.range`；**被方块挡住的目标不会命中，也不会发攻击包**。
 - **不会自动转向**：`attack interval` 只攻击正对着的目标；需要自动转向请用 `attack @n`，或先用 `look` 瞄准。
-- `attack continuous` 按 Carpet 语义对实体是空操作（Carpet 中它只用于连续挖方块），持续攻击请用 `attack interval <n>`。
-- `stop` 命令会同时停止自动攻击。
+- `attack continuous` 是 Carpet 的"按住左键"语义：**持续挖准星命中的方块**，不攻击实体、也不自动转向；需要 `terrainHandling`。
+- 挖掘以世界/服务端状态为准：目标方块连续若干 tick 确认为 `air` 才计入"已挖方块数"；多阶段方块（雪层、海泡菜、蜡烛等）会重试，挖不掉的目标会冷却后跳过。`attack stop` 回执里的方块数就是确认破坏的数量。
+- 挖掘距离同样受 `attack.range` 与服务端方块交互上限约束（生存：眼睛到方块 ≤ 5.5，创造 ≤ 6.0）。
+- `stop` 命令会同时停止自动攻击与持续挖掘。
 
 `targetTypes` 匹配规则：
 

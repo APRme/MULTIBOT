@@ -231,7 +231,8 @@ test('BotRuntime exposes action and restart state in summaries', () => {
     autoEatEnabled: false,
     autoEating: false,
     treeFarming: false,
-    attacking: false
+    attacking: false,
+    continuousDigging: false
   });
   assert.deepEqual(summary.capabilities, {
     entityHandling: true,
@@ -1371,6 +1372,16 @@ test('BotRuntime isLightweightMode only when both capabilities are disabled', ()
 
   const light = createRuntime({ config: { legacyConfig: makeLegacyConfig({ entityHandling: false, terrainHandling: false }) } });
   assert.equal(light.isLightweightMode(), true);
+});
+
+test('BotRuntime passes capabilities to AttackFeature for split gating', () => {
+  const noEntity = createRuntime({ config: { legacyConfig: makeLegacyConfig({ entityHandling: false, terrainHandling: true }) } });
+  assert.equal(noEntity.attackFeature.isEntityHandlingEnabled(), false);
+  assert.equal(noEntity.attackFeature.isTerrainHandlingEnabled(), true);
+
+  const noTerrain = createRuntime({ config: { legacyConfig: makeLegacyConfig({ entityHandling: true, terrainHandling: false }) } });
+  assert.equal(noTerrain.attackFeature.isEntityHandlingEnabled(), true);
+  assert.equal(noTerrain.attackFeature.isTerrainHandlingEnabled(), false);
 });
 
 test('BotRuntime isInventoryHandlingEnabled defaults on and honors explicit disable', () => {

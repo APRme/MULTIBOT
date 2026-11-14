@@ -1,3 +1,5 @@
+const { Vec3 } = require('vec3');
+
 // 攻击: 对齐 Carpet 假人的"准星射线"语义。
 //
 // 依据 Carpet 1.21.11 源码(carpet/helpers/EntityPlayerActionPack + script/utils/Tracer):
@@ -15,6 +17,11 @@
 const SERVER_ATTACK_RANGE_LIMIT = 6.0;
 const PHYSICS_TICK_FALLBACK_MS = 50;
 const PHYSICS_TICK_STALE_MS = 100;
+// continuous 挖掘: 以世界/服务端状态为准(客户端会在 finishDigging 时乐观置 air)。
+// 目标方块连续 N 个 tick 都是 air 才计为"已破坏", 避免多阶段方块/被拒挖掘造成虚报。
+const DEFAULT_DIG_AIR_CONFIRM_TICKS = 4;
+const DEFAULT_DIG_RETRY_DELAY_MS = 120;
+const DEFAULT_DIG_MAX_ATTEMPTS = 16;
 const DEFAULT_EYE_HEIGHT = 1.62;
 const DEFAULT_ENTITY_WIDTH = 0.6;
 const DEFAULT_ENTITY_HEIGHT = 1.8;
@@ -41,6 +48,10 @@ class AttackFeature {
   constructor(options = {}) {
     this.logger = options.logger;
     this.config = options.config || {};
+    this.capabilities = {
+      entityHandling: options.capabilities?.entityHandling !== false,
+      terrainHandling: options.capabilities?.terrainHandling !== false
+    };
     this.bot = null;
     this.mode = 'idle';
     this.intervalTicks = 1;
@@ -50,6 +61,43 @@ class AttackFeature {
     this.physicsTickHandler = null;
     this.fallbackTimer = null;
     this.warnedMissingEntityCursor = false;
+    this.warnedMissingDigApi = false;
+    this.digTargetKey = null;
+    this.digBlockName = null;
+    this.digTargetPosition = null;
+    this.digStartedAt = 0;
+    this.digTimeoutAt = 0;
+    this.digInFlight = false;
+    this.digAttempts = 0;
+    this.digBlocks = 0;
+    this.digAirTicks = 0;
+    this.digRetryAt = 0;
+    this.digCooldownKey = null;
+    this.digCooldownUntil = 0;
+    this.digAirConfirmTicks = Number.isInteger(options.digAirConfirmTicks) && options.digAirConfirmTicks > 0
+      ? options.digAirConfirmTicks
+      : DEFAULT_DIG_AIR_CONFIRM_TICKS;
+    this.digRetryDelayMs = Number.isFinite(options.digRetryDelayMs)
+      ? Math.max(0, options.digRetryDelayMs)
+      : DEFAULT_DIG_RETRY_DELAY_MS;
+    this.digMaxAttempts = Number.isInteger(options.digMaxAttempts) && options.digMaxAttempts > 0
+      ? options.digMaxAttempts
+      : DEFAULT_DIG_MAX_ATTEMPTS;
+  }
+
+  getCapabilities() {
+    return {
+      entityHandling: this.capabilities.entityHandling !== false,
+      terrainHandling: this.capabilities.terrainHandling !== false
+    };
+  }
+
+  isEntityHandlingEnabled() {
+    return this.getCapabilities().entityHandling;
+  }
+
+  isTerrainHandlingEnabled() {
+    return this.getCapabilities().terrainHandling;
   }
 
   // ---------- 生命周期 ----------
@@ -78,11 +126,17 @@ class AttackFeature {
     }
 
     if (this.config.autoAttack === true) {
-      this.startInterval(this.getIntervalTicks(), 'auto');
+      if (this.isEntityHandlingEnabled()) {
+        this.startInterval(this.getIntervalTicks(), 'auto');
+      } else if (this.logger) {
+        this.logger.info('[CAP] skip autoAttack because entityHandling=false');
+      }
     }
   }
 
   detach() {
+    this.cancelDig('detach');
+
     if (this.bot && this.physicsTickHandler && typeof this.bot.removeListener === 'function') {
       this.bot.removeListener('physicsTick', this.physicsTickHandler);
     }
@@ -99,8 +153,9 @@ class AttackFeature {
     this.bot = null;
   }
 
-  // 只停自动攻击, 保留 bot 与 tick 监听(stop 命令会走这里)
+  // 只停自动攻击/持续挖掘, 保留 bot 与 tick 监听(stop 命令会走这里)
   stop() {
+    this.cancelDig('stop');
     this.mode = 'idle';
     this.countdown = 0;
     this.lastTargetId = null;
@@ -112,6 +167,11 @@ class AttackFeature {
       intervalTicks: this.intervalTicks,
       range: this.getRange(),
       attacking: this.mode === 'interval',
+      digging: Boolean(this.digTargetKey),
+      digTarget: this.digTargetKey,
+      digBlock: this.digBlockName,
+      digBlocks: this.digBlocks,
+      digAttempts: this.digAttempts,
       lastTargetId: this.lastTargetId
     };
   }
@@ -131,6 +191,12 @@ class AttackFeature {
 
     const creative = Boolean(this.bot && this.bot.game && this.bot.game.gameMode === 'creative');
     return creative ? 5 : 4.5;
+  }
+
+  // 服务端方块交互上限: 生存 4.5+1.0=5.5, 创造 5.0+1.0=6.0(眼睛->方块 AABB)
+  getBlockReachLimit() {
+    const creative = Boolean(this.bot && this.bot.game && this.bot.game.gameMode === 'creative');
+    return creative ? 6 : 5.5;
   }
 
   getIntervalTicks() {
@@ -308,6 +374,12 @@ class AttackFeature {
 
   onTick() {
     if (!this.bot || !this.bot.entity) return;
+
+    if (this.mode === 'continuous') {
+      this.continuousTick();
+      return;
+    }
+
     if (this.mode !== 'interval') return;
 
     if (this.countdown > 0) {
@@ -332,7 +404,306 @@ class AttackFeature {
     }
   }
 
+  // ---------- continuous: 持续挖准星方块(Carpet continuous 的 BLOCK 分支) ----------
+
+  continuousTick() {
+    if (!this.bot || !this.bot.entity) return;
+
+    const canRaycast = typeof this.bot.blockAtCursor === 'function'
+      || (this.bot.world
+        && typeof this.bot.world.raycast === 'function'
+        && typeof this.bot.blockAt === 'function');
+
+    if (!canRaycast || typeof this.bot.dig !== 'function') {
+      if (!this.warnedMissingDigApi) {
+        this.warnedMissingDigApi = true;
+        if (this.logger) {
+          this.logger.warn('[ATTACK] continuous 需要 blockAtCursor/bot.dig(terrainHandling 或完整插件), 已跳过');
+        }
+      }
+      return;
+    }
+
+    const range = this.getRange();
+
+    // 已有目标: 先按目标坐标复核是否真的消失(以世界状态为准, 不信任 dig promise)
+    if (this.digTargetKey) {
+      this.pollDigTarget();
+      return;
+    }
+
+    // Carpet: continuous 不打实体; 实体比方块更近时不攻击, 也不越过它挖
+    // 只有 LivingEntity 算挡路(Carpet 的射线只命中 isPickable 实体);
+    // 掉落物/经验球等 type=other 的实体不参与, 否则生存挖矿掉的方块会把自己卡住。
+    // 另外 entityAtCursor 可能把 bot 自身也选中(自身盒包住眼睛), 必须先排除。
+    if (typeof this.bot.entityAtCursor === 'function') {
+      let entity = null;
+      try {
+        entity = this.bot.entityAtCursor(range);
+      } catch (error) {
+        entity = null;
+      }
+
+      const blocksDigging = entity
+        && entity !== this.bot.entity
+        && entity.id !== this.bot.entity.id
+        && LIVING_ENTITY_TYPES.has(String(entity.type || '').toLowerCase());
+
+      if (blocksDigging) {
+        return;
+      }
+    }
+
+    let block = null;
+    try {
+      block = this.resolveBlockFromHit(this.resolveViewHit(range));
+    } catch (error) {
+      block = null;
+    }
+
+    if (!block || !block.position || block.diggable !== true) {
+      return;
+    }
+
+    const key = `${block.position.x},${block.position.y},${block.position.z}`;
+
+    // 连续多次仍挖不掉的方块(基岩类/工具不匹配等)冷却 2 秒, 避免每 tick 重试
+    if (key === this.digCooldownKey && Date.now() < this.digCooldownUntil) {
+      return;
+    }
+
+    this.beginDig(block, key);
+  }
+
+  pollDigTarget() {
+    const key = this.digTargetKey;
+    const position = this.digTargetPosition;
+    if (!key || !position) {
+      this.clearDigState();
+      return;
+    }
+
+    const now = Date.now();
+    if (this.digTimeoutAt > 0 && now > this.digTimeoutAt) {
+      if (this.logger) {
+        this.logger.warn(`[ATTACK] continuous dig timeout target=${key} attempts=${this.digAttempts}`);
+      }
+      this.giveUpDig(key);
+      return;
+    }
+
+    let current = null;
+    if (this.bot && typeof this.bot.blockAt === 'function') {
+      try {
+        current = this.bot.blockAt(position);
+      } catch (error) {
+        current = null;
+      }
+    }
+
+    // 方块连续 N tick 为 air 才计为已破坏(抵消客户端乐观置 air 与多阶段方块)
+    if (current && typeof current.name === 'string' && current.name === 'air') {
+      this.digAirTicks += 1;
+      if (this.digAirTicks >= this.digAirConfirmTicks) {
+        this.digBlocks += 1;
+        if (this.logger) {
+          this.logger.info(`[ATTACK] continuous dig done target=${key} blocks=${this.digBlocks}`);
+        }
+        this.clearDigState();
+      }
+      return;
+    }
+
+    this.digAirTicks = 0;
+
+    if (!current || typeof current.name !== 'string') {
+      this.digRetryAt = now + this.digRetryDelayMs;
+      return;
+    }
+
+    if (this.digInFlight) return;
+    if (now < this.digRetryAt) return;
+
+    if (this.digAttempts >= this.digMaxAttempts) {
+      if (this.logger) {
+        this.logger.warn(`[ATTACK] continuous dig give up target=${key} attempts=${this.digAttempts}`);
+      }
+      this.giveUpDig(key);
+      return;
+    }
+
+    this.beginDig(current, key, true);
+  }
+
+  beginDig(block, key, keepTarget = false) {
+    if (!keepTarget) {
+      this.digTargetKey = key;
+      this.digBlockName = block.name;
+      this.digTargetPosition = block.position;
+      this.digAttempts = 0;
+      this.digAirTicks = 0;
+      this.digStartedAt = Date.now();
+      this.digTimeoutAt = Date.now() + Math.max(4000, this.getDigTimeoutMs(block) * 3);
+      if (this.logger) {
+        this.logger.info(`[ATTACK] continuous dig start target=${key} block=${block.name}`);
+      }
+    }
+
+    this.digAttempts += 1;
+    this.digInFlight = true;
+    this.digRetryAt = 0;
+
+    if (!this.digTargetPosition) {
+      this.digTargetPosition = block.position;
+    }
+
+    let digPromise = null;
+    try {
+      digPromise = this.bot.dig(block, 'ignore');
+    } catch (error) {
+      this.digInFlight = false;
+      if (this.logger) {
+        this.logger.warn('[ATTACK] continuous dig failed', error && error.message ? error.message : error);
+      }
+      this.digRetryAt = Date.now() + this.digRetryDelayMs;
+      return;
+    }
+
+    if (!digPromise || typeof digPromise.then !== 'function') {
+      this.digInFlight = false;
+      this.digRetryAt = Date.now() + this.digRetryDelayMs;
+      return;
+    }
+
+    const settle = (error) => {
+      if (error && this.logger) {
+        this.logger.warn('[ATTACK] continuous dig failed', error && error.message ? error.message : error);
+      }
+      if (this.digTargetKey !== key) return;
+
+      this.digInFlight = false;
+      this.digRetryAt = Date.now() + this.digRetryDelayMs;
+    };
+
+    digPromise.then(() => settle(null)).catch((error) => settle(error));
+  }
+
+  giveUpDig(key) {
+    if (this.bot && typeof this.bot.stopDigging === 'function') {
+      try {
+        this.bot.stopDigging();
+      } catch (error) {
+      }
+    }
+
+    this.digCooldownKey = key;
+    this.digCooldownUntil = Date.now() + 2000;
+    this.clearDigState();
+  }
+
+  // 视线射线命中: bot.blockAtCursor 返回的是 world.raycast 的原始命中({position, face, intersect}),
+  // 且 mineflayer 的 blockAtEntityCursor 用 falsy 判断 yaw/pitch —— 恰好为 0 时会返回 null,
+  // 这里退回自己按 yaw/pitch 手算一次射线。
+  resolveViewHit(range) {
+    if (!this.bot) return null;
+
+    if (typeof this.bot.blockAtCursor === 'function') {
+      try {
+        const hit = this.bot.blockAtCursor(range);
+        if (hit) return hit;
+      } catch (error) {
+      }
+    }
+
+    if (!this.bot.world || typeof this.bot.world.raycast !== 'function') return null;
+
+    const eye = this.resolveEyePosition();
+    const entity = this.bot && this.bot.entity;
+    if (!eye || !entity) return null;
+
+    const yaw = Number.isFinite(entity.yaw) ? entity.yaw : 0;
+    const pitch = Number.isFinite(entity.pitch) ? entity.pitch : 0;
+    const cosPitch = Math.cos(pitch);
+    const direction = new Vec3(
+      -Math.sin(yaw) * cosPitch,
+      Math.sin(pitch),
+      -Math.cos(yaw) * cosPitch
+    );
+
+    try {
+      return this.bot.world.raycast(new Vec3(eye.x, eye.y, eye.z), direction, range);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // 原始命中 -> Block(带 diggable/name/digTime)
+  resolveBlockFromHit(hit) {
+    if (!hit) return null;
+
+    if (hit.diggable !== undefined || typeof hit.digTime === 'function') {
+      return hit;
+    }
+
+    if (!hit.position || !this.bot || typeof this.bot.blockAt !== 'function') {
+      return null;
+    }
+
+    try {
+      return this.bot.blockAt(hit.position);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  getDigTimeoutMs(block) {
+    let digTime = 2000;
+    if (this.bot && typeof this.bot.digTime === 'function') {
+      try {
+        const value = this.bot.digTime(block);
+        if (Number.isFinite(value)) digTime = Math.max(0, value);
+      } catch (error) {
+      }
+    }
+
+    return Math.max(2000, digTime + 2000);
+  }
+
+  cancelDig(reason) {
+    if (!this.digTargetKey) return;
+
+    if (reason === 'timeout' && this.logger) {
+      this.logger.warn(`[ATTACK] continuous dig cancelled target=${this.digTargetKey} reason=${reason}`);
+    }
+
+    if (this.bot && typeof this.bot.stopDigging === 'function') {
+      try {
+        this.bot.stopDigging();
+      } catch (error) {
+      }
+    }
+
+    this.clearDigState();
+  }
+
+  clearDigState() {
+    this.digTargetKey = null;
+    this.digBlockName = null;
+    this.digTargetPosition = null;
+    this.digStartedAt = 0;
+    this.digTimeoutAt = 0;
+    this.digInFlight = false;
+    this.digAttempts = 0;
+    this.digAirTicks = 0;
+    this.digRetryAt = 0;
+  }
+
   startOnce(context) {
+    if (!this.isEntityHandlingEnabled()) {
+      if (context) context.replyError('该实例已禁用实体处理，无法执行 attack once');
+      return false;
+    }
+
     if (!this.bot || !this.bot.entity) {
       if (context) context.replyError('机器人尚未完全生成，无法攻击。');
       return false;
@@ -356,6 +727,13 @@ class AttackFeature {
   }
 
   startInterval(ticks, source = 'command') {
+    if (!this.isEntityHandlingEnabled()) {
+      if (this.logger) {
+        this.logger.info(`[CAP] skip attack interval because entityHandling=false source=${source}`);
+      }
+      return false;
+    }
+
     const intervalTicks = Number.isFinite(Number(ticks)) && Number(ticks) > 0
       ? Math.floor(Number(ticks))
       : 1;
@@ -371,13 +749,18 @@ class AttackFeature {
     return true;
   }
 
-  // Carpet 语义: continuous 对实体是空操作(只用于连续挖方块); 本项目不挖方块, 因此不会攻击
+  // Carpet 语义: continuous = 按住左键, 只挖准星方块, 不打实体
   startContinuous() {
+    this.cancelDig('restart');
     this.mode = 'continuous';
     this.countdown = 0;
     this.lastTargetId = null;
+    this.digBlocks = 0;
+    this.digAttempts = 0;
+    this.digCooldownKey = null;
+    this.digCooldownUntil = 0;
     if (this.logger) {
-      this.logger.info('[ATTACK] continuous start (no entity attack, Carpet semantics)');
+      this.logger.info('[ATTACK] continuous start (dig look-target blocks, no entity attack)');
     }
   }
 
@@ -397,8 +780,18 @@ class AttackFeature {
     }
 
     if (sub === 'continuous' || sub === 'cont') {
+      if (!this.isTerrainHandlingEnabled()) {
+        context.replyError('该实例已禁用地形处理，无法执行 attack continuous');
+        return true;
+      }
+
       this.startContinuous();
-      context.replyInfo('continuous 模式按 Carpet 语义仅用于连续挖方块；本项目不支持挖方块，不会攻击实体。持续攻击请使用 attack interval <n>');
+
+      const range = this.getRange();
+      const suffix = range > this.getBlockReachLimit()
+        ? `; 注意: 配置距离 ${range} 已超过服务端方块交互上限 ${this.getBlockReachLimit()}，超出部分不会生效`
+        : '';
+      context.replyInfo(`持续挖掘已开启（准星方块）${suffix}`);
       return true;
     }
 
@@ -410,7 +803,10 @@ class AttackFeature {
       }
 
       const ticks = Number(raw);
-      this.startInterval(ticks, 'command');
+      if (!this.startInterval(ticks, 'command')) {
+        context.replyError('该实例已禁用实体处理，无法执行 attack interval');
+        return true;
+      }
 
       const range = this.getRange();
       const suffix = range > SERVER_ATTACK_RANGE_LIMIT
@@ -421,9 +817,20 @@ class AttackFeature {
     }
 
     if (sub === 'stop' || sub === 'off') {
+      const wasDigging = this.mode === 'continuous';
       const wasActive = this.mode !== 'idle';
+      const digBlocks = this.digBlocks;
       this.stop();
-      context.replyInfo(wasActive ? '已停止自动攻击' : '当前未在自动攻击');
+
+      if (!wasActive) {
+        context.replyInfo('当前未在自动攻击');
+      } else if (wasDigging && digBlocks > 0) {
+        context.replyInfo(`已停止持续挖掘（共挖 ${digBlocks} 个方块）`);
+      } else if (wasDigging) {
+        context.replyInfo('已停止持续挖掘');
+      } else {
+        context.replyInfo('已停止自动攻击');
+      }
       return true;
     }
 
@@ -436,6 +843,11 @@ class AttackFeature {
   }
 
   async handleAttackNearestCommand(context) {
+    if (!this.isEntityHandlingEnabled()) {
+      context.replyError('该实例已禁用实体处理，无法执行 attack @n');
+      return true;
+    }
+
     if (!this.bot || !this.bot.entity) {
       context.replyError('机器人尚未完全生成，无法攻击。');
       return true;

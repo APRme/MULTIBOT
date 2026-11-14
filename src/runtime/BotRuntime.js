@@ -582,7 +582,8 @@ class BotRuntime {
     });
     this.attackFeature = new AttackFeature({
       logger: this.logger,
-      config: this.config.legacyConfig.attack
+      config: this.config.legacyConfig.attack,
+      capabilities: this.getCapabilities()
     });
     this.entityInteractFeature = new EntityInteractFeature({
       logger: this.logger
@@ -2093,15 +2094,19 @@ class BotRuntime {
     // 宝库: 轻量模式也要 attach(坐标路径只依赖 _client/背包/sequence), 遗留自动寻路模块由 attach 内部按完整模式决定
     this.vaultFeature.attach(bot);
 
-    if (this.isEntityHandlingEnabled()) {
+    // attack: 实体命令(once/interval/@n)需 entityHandling, 持续挖掘(continuous)需 terrainHandling;
+    // 任一开启都挂载, 具体子命令由命令层按能力门禁。
+    if (this.isEntityHandlingEnabled() || this.isTerrainHandlingEnabled()) {
       this.attackFeature.attach(bot);
+    } else if (this.config.legacyConfig.attack?.autoAttack === true) {
+      this.logCapabilitySkip('autoAttack', 'because entityHandling=false terrainHandling=false');
+    }
+
+    if (this.isEntityHandlingEnabled()) {
       this.entityInteractFeature.attach(bot);
       this.fishFeature.attach(bot);
       this.monitoringFeature.attach(bot);
     } else {
-      if (this.config.legacyConfig.attack?.autoAttack === true) {
-        this.logCapabilitySkip('autoAttack', 'because entityHandling=false');
-      }
       if (this.config.legacyConfig.fish === true) {
         this.logCapabilitySkip('fish auto start', 'because entityHandling=false');
       }
@@ -3234,7 +3239,8 @@ class BotRuntime {
       autoEatEnabled: autoEatState.enabled === true,
       autoEating: autoEatState.eating === true,
       treeFarming: treeFarmState.isRunning === true,
-      attacking: attackState.attacking === true
+      attacking: attackState.attacking === true,
+      continuousDigging: attackState.digging === true
     };
   }
 
