@@ -3,6 +3,8 @@ const { Vec3 } = require('vec3');
 class BlockUseFeature {
   constructor(options = {}) {
     this.logger = options.logger;
+    this.getSequence = typeof options.getSequence === 'function' ? options.getSequence : null;
+    this.blockPlaceSequence = 0;
     this.bot = null;
     this.continuousPlacement = {
       enabled: false,
@@ -41,6 +43,13 @@ class BlockUseFeature {
     }
   }
 
+  // 与 BotRuntime.nextInteractionSequence 共用计数, 避免 block_place 的 sequence 乱序
+  nextSequence() {
+    if (this.getSequence) return this.getSequence();
+    this.blockPlaceSequence = (this.blockPlaceSequence + 1) % 32767;
+    return this.blockPlaceSequence;
+  }
+
   async lookAtBlock(block) {
     const blockCenter = block.position.offset(0.5, 0.5, 0.5);
     const delta = blockCenter.minus(this.bot.entity.position);
@@ -66,6 +75,51 @@ class BlockUseFeature {
 
       if (this.logger) {
         this.logger.info(`[BLOCK_USE] activated ${targetBlock.name} x=${x} y=${y} z=${z}`);
+      }
+
+      context.replyInfo(`已尝试与方块交互: ${targetBlock.name} (${x}, ${y}, ${z})`);
+    } catch (error) {
+      context.replyError(`方块交互失败: ${error.message}`);
+    }
+
+    return true;
+  }
+
+  // 指定手与方块交互: 主手沿用 bot.activateBlock, 副手自己发 block_place(hand=1)
+  async handleUseBlockWithHand(context, x, y, z, hand = 1) {
+    this.ensureBotReady();
+
+    const handValue = (hand === 1 || hand === 'offhand') ? 1 : 0;
+
+    try {
+      const targetBlock = this.bot.blockAt(new Vec3(x, y, z));
+      if (!targetBlock) {
+        context.replyError(`错误：在坐标 (${x}, ${y}, ${z}) 找不到方块`);
+        return true;
+      }
+
+      if (!this.bot._client || typeof this.bot._client.write !== 'function') {
+        context.replyError('客户端连接不可用');
+        return true;
+      }
+
+      await this.lookAtBlock(targetBlock);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      this.bot._client.write('block_place', {
+        hand: handValue,
+        location: targetBlock.position,
+        direction: 1,
+        cursorX: 0.5,
+        cursorY: 1,
+        cursorZ: 0.5,
+        insideBlock: false,
+        worldBorderHit: false,
+        sequence: this.nextSequence()
+      });
+
+      if (this.logger) {
+        this.logger.info(`[BLOCK_USE] activated ${targetBlock.name} x=${x} y=${y} z=${z} hand=${handValue}`);
       }
 
       context.replyInfo(`已尝试与方块交互: ${targetBlock.name} (${x}, ${y}, ${z})`);

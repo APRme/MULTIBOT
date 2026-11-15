@@ -60,6 +60,8 @@
 - `attack continuous`（Carpet 语义：持续挖准星方块，不攻击实体；需要 `terrainHandling`）
 - `attack stop`（停止自动攻击）
 - `interact @n`
+- `useitem [mainhand|offhand]`（右键使用手中物品：穿盔甲/拉弓/举盾/投掷物…；地形开启且准星命中方块时改为对该方块右键）
+- `useitem <x> <y> <z> [mainhand|offhand]`（对坐标方块右键，等价 `useblock`）
 - `useblock <x> <y> <z>`
 - `cuseblock <x> <y> <z>`
 - `stopplace`

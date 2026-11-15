@@ -1,4 +1,4 @@
-const { Vec3 } = require('vec3');
+const { resolveViewHit: resolveViewHitRaw } = require('../../util/viewRay');
 
 // 攻击: 对齐 Carpet 假人的"准星射线"语义。
 //
@@ -601,40 +601,10 @@ class AttackFeature {
     this.clearDigState();
   }
 
-  // 视线射线命中: bot.blockAtCursor 返回的是 world.raycast 的原始命中({position, face, intersect}),
-  // 且 mineflayer 的 blockAtEntityCursor 用 falsy 判断 yaw/pitch —— 恰好为 0 时会返回 null,
-  // 这里退回自己按 yaw/pitch 手算一次射线。
+  // 视线射线命中(抽到 util/viewRay, 与 useitem 共用):
+  // bot.blockAtCursor 返回原始命中, 且 yaw/pitch 恰好为 0 时会返回 null, 由 util 兜底手算射线。
   resolveViewHit(range) {
-    if (!this.bot) return null;
-
-    if (typeof this.bot.blockAtCursor === 'function') {
-      try {
-        const hit = this.bot.blockAtCursor(range);
-        if (hit) return hit;
-      } catch (error) {
-      }
-    }
-
-    if (!this.bot.world || typeof this.bot.world.raycast !== 'function') return null;
-
-    const eye = this.resolveEyePosition();
-    const entity = this.bot && this.bot.entity;
-    if (!eye || !entity) return null;
-
-    const yaw = Number.isFinite(entity.yaw) ? entity.yaw : 0;
-    const pitch = Number.isFinite(entity.pitch) ? entity.pitch : 0;
-    const cosPitch = Math.cos(pitch);
-    const direction = new Vec3(
-      -Math.sin(yaw) * cosPitch,
-      Math.sin(pitch),
-      -Math.cos(yaw) * cosPitch
-    );
-
-    try {
-      return this.bot.world.raycast(new Vec3(eye.x, eye.y, eye.z), direction, range);
-    } catch (error) {
-      return null;
-    }
+    return resolveViewHitRaw(this.bot, range);
   }
 
   // 原始命中 -> Block(带 diggable/name/digTime)

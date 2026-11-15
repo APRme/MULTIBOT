@@ -9,21 +9,9 @@ const EXTRA_EDIBLE_ITEM_IDS = new Set([
   'chorus_fruit'
 ]);
 
+const { toNotchianYaw, toNotchianPitch } = require('../../util/rotation');
+
 const MANUAL_CONSUME_TIMEOUT = 2500;
-const PI = Math.PI;
-const TO_DEG = 180 / PI;
-
-function toDegrees(radians) {
-  return radians * TO_DEG;
-}
-
-function toNotchianYaw(yaw) {
-  return toDegrees(PI - yaw);
-}
-
-function toNotchianPitch(pitch) {
-  return toDegrees(-pitch);
-}
 
 class EatFeature {
   constructor(options = {}) {

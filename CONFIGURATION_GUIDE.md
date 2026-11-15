@@ -914,7 +914,7 @@ ServerOwner
   - 关闭实体相关自动功能
   - 录制器会退化为更轻量模式
 - `terrainHandling=false`
-  - 禁用 `goto`、`useblock`、`dig`、`vault`、`cplace`
+  - 禁用 `goto`、`useblock`、`useitem <x y z>`、`dig`、`vault`、`cplace`
   - 关闭地形相关录制与功能
 
 轻量模式（`entityHandling=false` 且 `terrainHandling=false`）：

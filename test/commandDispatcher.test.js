@@ -156,6 +156,57 @@ test('CommandDispatcher attack continuous 在仅地形开启时可用', async ()
   assert.deepEqual(calls, [['attackCommand', 'continuous']]);
 });
 
+test('CommandDispatcher 路由 useitem(含手参数)', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls);
+  const context = createContext();
+
+  await dispatcher.dispatch('useitem', context);
+  await dispatcher.dispatch('useitem offhand', context);
+  await dispatcher.dispatch('useitem 1 2 3', context);
+  await dispatcher.dispatch('useitem 1 2 3 offhand', context);
+
+  assert.deepEqual(calls, [
+    ['useitem-hand', 'mainhand'],
+    ['useitem-hand', 'offhand'],
+    ['useitem-block', 1, 2, 3, 'mainhand'],
+    ['useitem-block', 1, 2, 3, 'offhand']
+  ]);
+});
+
+test('CommandDispatcher useitem 参数校验', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls);
+  const context = createContext();
+
+  await dispatcher.dispatch('useitem 1 2', context);
+  await dispatcher.dispatch('useitem 1 2 x', context);
+
+  assert.deepEqual(calls, []);
+  assert.ok(context.messages.some((entry) => entry.type === 'error' && entry.message.includes('用法: useitem')));
+  assert.ok(context.messages.some((entry) => entry.type === 'error' && entry.message.includes('坐标必须是数字')));
+});
+
+test('CommandDispatcher useitem 门禁: 背包与地形', async () => {
+  const calls = [];
+
+  const noInventory = createDispatcher(calls, {
+    capabilities: { entityHandling: true, terrainHandling: true, inventoryHandling: false }
+  });
+  const context1 = createContext();
+  await noInventory.dispatch('useitem', context1);
+  assert.ok(context1.messages.some((entry) => entry.type === 'error' && entry.message.includes('无法执行 useitem')));
+
+  const noTerrain = createDispatcher(calls, {
+    capabilities: { entityHandling: true, terrainHandling: false, inventoryHandling: true }
+  });
+  const context2 = createContext();
+  await noTerrain.dispatch('useitem 1 2 3', context2);
+  assert.ok(context2.messages.some((entry) => entry.type === 'error' && entry.message.includes('无法执行 useitem')));
+
+  assert.deepEqual(calls, []);
+});
+
 function createDispatcher(calls, overrides = {}) {
   const capabilities = overrides.capabilities || {
     entityHandling: true,
@@ -310,6 +361,17 @@ function createDispatcher(calls, overrides = {}) {
         return true;
       },
       ...(overrides.blockUseFeature || {})
+    },
+    useItemFeature: {
+      async useOnHand(context, hand) {
+        calls.push(['useitem-hand', hand]);
+        return true;
+      },
+      async useOnBlock(context, x, y, z, hand) {
+        calls.push(['useitem-block', x, y, z, hand]);
+        return true;
+      },
+      ...(overrides.useItemFeature || {})
     },
     digFeature: {
       async handleDigCommand(context, x, y, z) {

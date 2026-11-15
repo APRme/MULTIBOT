@@ -1,5 +1,6 @@
 const { parseMovementOptions } = require('../util/pathfinding');
 const { replyLinesSpaced } = require('../util/replySpacing');
+const { normalizeUseItemHand } = require('../features/useItem/UseItemFeature');
 
 class CommandDispatcher {
   constructor(options = {}) {
@@ -14,6 +15,7 @@ class CommandDispatcher {
     this.attackFeature = options.attackFeature;
     this.entityInteractFeature = options.entityInteractFeature;
     this.blockUseFeature = options.blockUseFeature;
+    this.useItemFeature = options.useItemFeature;
     this.digFeature = options.digFeature;
     this.cplaceFeature = options.cplaceFeature;
     this.scriptFeature = options.scriptFeature;
@@ -132,6 +134,8 @@ class CommandDispatcher {
       withCapability('attack continuous (持续挖准星方块)', { terrainHandling: true }),
       withCapability('attack @n', { entityHandling: true }),
       withCapability('interact @n', { entityHandling: true }),
+      withCapability('useitem [mainhand|offhand]（使用手中物品/准星方块）', { inventoryHandling: true }),
+      withCapability('useitem <x> <y> <z> [mainhand|offhand]', { terrainHandling: true }),
       withCapability('useblock <x> <y> <z>', { terrainHandling: true }),
       withCapability('cuseblock <x> <y> <z>', { terrainHandling: true }),
       '  stopplace',
@@ -505,6 +509,51 @@ class CommandDispatcher {
       }
 
       return this.entityInteractFeature.handleInteractNearestCommand(context);
+    }
+
+    if (command === 'useitem') {
+      if (!this.useItemFeature) {
+        context.replyError('useitem 模块未初始化');
+        return true;
+      }
+
+      const useItemArgs = rawParts.slice(1);
+      let hand = 'mainhand';
+
+      const explicitHand = useItemArgs.length > 0
+        ? normalizeUseItemHand(useItemArgs[useItemArgs.length - 1])
+        : null;
+      if (explicitHand) {
+        hand = explicitHand;
+        useItemArgs.pop();
+      }
+
+      if (useItemArgs.length === 0) {
+        if (!this.ensureCapabilities(context, 'useitem', { inventoryHandling: true })) {
+          return true;
+        }
+
+        return this.useItemFeature.useOnHand(context, hand);
+      }
+
+      if (useItemArgs.length === 3) {
+        if (!this.ensureTerrainHandling(context, 'useitem')) {
+          return true;
+        }
+
+        const x = Number.parseInt(useItemArgs[0], 10);
+        const y = Number.parseInt(useItemArgs[1], 10);
+        const z = Number.parseInt(useItemArgs[2], 10);
+        if ([x, y, z].some((value) => Number.isNaN(value))) {
+          context.replyError('坐标必须是数字');
+          return true;
+        }
+
+        return this.useItemFeature.useOnBlock(context, x, y, z, hand);
+      }
+
+      context.replyError('用法: useitem [x y z] [mainhand|offhand]');
+      return true;
     }
 
     if (command === 'useblock') {

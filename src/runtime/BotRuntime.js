@@ -28,6 +28,7 @@ const { VaultFeature } = require('../features/vault/VaultFeature');
 const { AttackFeature } = require('../features/attack/AttackFeature');
 const { EntityInteractFeature } = require('../features/entityInteract/EntityInteractFeature');
 const { BlockUseFeature } = require('../features/blockUse/BlockUseFeature');
+const { UseItemFeature } = require('../features/useItem/UseItemFeature');
 const { BlockBreakFeature } = require('../features/blockBreak/BlockBreakFeature');
 const { DigFeature } = require('../features/dig/DigFeature');
 const { MonitoringFeature } = require('../features/monitoring/MonitoringFeature');
@@ -589,7 +590,15 @@ class BotRuntime {
       logger: this.logger
     });
     this.blockUseFeature = new BlockUseFeature({
-      logger: this.logger
+      logger: this.logger,
+      getSequence: () => this.nextInteractionSequence()
+    });
+    this.useItemFeature = new UseItemFeature({
+      logger: this.logger,
+      blockUseFeature: this.blockUseFeature,
+      getRotation: () => ({ yaw: this.lastKnownYaw, pitch: this.lastKnownPitch }),
+      getSequence: () => this.nextInteractionSequence(),
+      getCapabilities: () => this.getCapabilities()
     });
     this.digFeature = new DigFeature({
       logger: this.logger
@@ -670,6 +679,7 @@ class BotRuntime {
       attackFeature: this.attackFeature,
       entityInteractFeature: this.entityInteractFeature,
       blockUseFeature: this.blockUseFeature,
+      useItemFeature: this.useItemFeature,
       digFeature: this.digFeature,
       cplaceFeature: this.cplaceFeature,
       scriptFeature: this.scriptFeature,
@@ -2094,6 +2104,9 @@ class BotRuntime {
     // 宝库: 轻量模式也要 attach(坐标路径只依赖 _client/背包/sequence), 遗留自动寻路模块由 attach 内部按完整模式决定
     this.vaultFeature.attach(bot);
 
+    // useitem: 手部 use_item 只依赖 _client 与背包(轻量模式同样可用); 坐标/射线方块分支由命令层按地形能力门禁
+    this.useItemFeature.attach(bot);
+
     // attack: 实体命令(once/interval/@n)需 entityHandling, 持续挖掘(continuous)需 terrainHandling;
     // 任一开启都挂载, 具体子命令由命令层按能力门禁。
     if (this.isEntityHandlingEnabled() || this.isTerrainHandlingEnabled()) {
@@ -2348,6 +2361,7 @@ class BotRuntime {
       this.attackFeature,
       this.entityInteractFeature,
       this.blockUseFeature,
+      this.useItemFeature,
       this.digFeature,
       this.blockBreakFeature,
       this.monitoringFeature,
