@@ -532,7 +532,11 @@ class BotRuntime {
     this.lockFeature = new LockFeature({
       logger: this.logger,
       lockHistoryPath: this.config.paths.lockHistoryPath,
-      onExpire: (lock, reason) => this.handleLockExpired(lock, reason)
+      onExpire: (lock, reason) => this.handleLockExpired(lock, reason),
+      // 半信任玩家只能解自己建的锁; 受信任玩家仍可解任意锁
+      isTrustedPlayer: (sender) => Boolean(
+        this.trustedPlayersStore && this.trustedPlayersStore.isTrustedPlayer(sender)
+      )
     });
     this.pendingLockExpireCommand = null;
     this.lockFeature.start();
@@ -542,12 +546,20 @@ class BotRuntime {
       config: this.config.legacyConfig,
       paths: this.config.paths
     });
+    this.semiTrustedPlayersStore = new TrustedPlayersStore({
+      logger: this.logger,
+      config: this.config.legacyConfig,
+      paths: this.config.paths,
+      listName: 'semiTrustedPlayers',
+      logPrefix: '[SEMI]'
+    });
     this.teleportFeature = new TeleportFeature({
       logger: this.logger,
       config: this.config.legacyConfig,
       paths: this.config.paths,
       lockFeature: this.lockFeature,
-      trustedPlayersStore: this.trustedPlayersStore
+      trustedPlayersStore: this.trustedPlayersStore,
+      semiTrustedPlayersStore: this.semiTrustedPlayersStore
     });
     this.inventoryFeature = new InventoryFeature({
       logger: this.logger,
@@ -665,12 +677,15 @@ class BotRuntime {
       whisperMatchers: this.config.whisperMatchers,
       trustedPlayers: this.config.legacyConfig.trustedPlayers,
       trustedPlayersStore: this.trustedPlayersStore,
+      semiTrustedPlayersStore: this.semiTrustedPlayersStore,
       activityLogFeature: this.activityLogFeature
     });
     this.commandDispatcher = new CommandDispatcher({
       runtime: this,
       logger: this.logger,
       lockFeature: this.lockFeature,
+      trustedPlayersStore: this.trustedPlayersStore,
+      semiTrustedPlayersStore: this.semiTrustedPlayersStore,
       inventoryFeature: this.inventoryFeature,
       movementFeature: this.movementFeature,
       rideFeature: this.rideFeature,
@@ -2152,6 +2167,7 @@ class BotRuntime {
     this.recorderFeature.attach(bot);
     this.chatFeature.attach(bot);
     this.trustedPlayersStore.start();
+    this.semiTrustedPlayersStore.start();
     this.teleportFeature.start();
     this.addRuntimeListener(bot, 'resourcePack', (urlOrUuid, hashOrUuid) => {
       this.handleResourcePack(bot, urlOrUuid, hashOrUuid);
@@ -2376,6 +2392,7 @@ class BotRuntime {
       this.autoEatController,
       this.treeFarmFeature,
       this.trustedPlayersStore,
+      this.semiTrustedPlayersStore,
       this.teleportFeature,
       this.chatFeature,
       this.vaultFeature

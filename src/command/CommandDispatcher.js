@@ -1,12 +1,15 @@
 const { parseMovementOptions } = require('../util/pathfinding');
 const { replyLinesSpaced } = require('../util/replySpacing');
 const { normalizeUseItemHand } = require('../features/useItem/UseItemFeature');
+const { isPlayerListed } = require('../features/trustedPlayers/TrustedPlayersStore');
 
 class CommandDispatcher {
   constructor(options = {}) {
     this.runtime = options.runtime;
     this.logger = options.logger;
     this.lockFeature = options.lockFeature;
+    this.trustedPlayersStore = options.trustedPlayersStore || null;
+    this.semiTrustedPlayersStore = options.semiTrustedPlayersStore || null;
     this.inventoryFeature = options.inventoryFeature;
     this.movementFeature = options.movementFeature;
     this.rideFeature = options.rideFeature;
@@ -106,6 +109,27 @@ class CommandDispatcher {
     });
   }
 
+  // 权限档位: full = 受信任玩家/面板/控制台/脚本调度; semi = 半信任玩家; none = 未知玩家。
+  // 必须每条命令按 context.sender 现算:
+  // - 名单文件热重载后立即生效(不能缓存到连接期);
+  // - broadcast 会把 source/sender 复制到其它 bot, 只有按 sender 重算才不会绕过权限。
+  resolvePlayerTier(context) {
+    // 没接入任何名单时(单测/嵌入式调用)不做档位判断, 保持历史行为
+    if (!this.trustedPlayersStore && !this.semiTrustedPlayersStore) return 'full';
+    if (!context || !context.sender) return 'full';
+    if (context.source !== 'whisper' && context.source !== 'broadcast') return 'full';
+    if (isPlayerListed(this.trustedPlayersStore, context.sender)) return 'full';
+    if (isPlayerListed(this.semiTrustedPlayersStore, context.sender)) return 'semi';
+    return 'none';
+  }
+
+  // 半信任玩家只放行这两条命令; 它们在 dispatch 开头就由 LockFeature 处理掉,
+  // 这里保留白名单是为了语义明确, 也防止将来处理顺序变化后误放行其它命令。
+  isSemiTrustedAllowedCommand(command) {
+    const normalized = String(command || '').toLowerCase();
+    return normalized === 'lock' || normalized === 'unlock';
+  }
+
   getHelpLines() {
     const capabilities = this.getCapabilities();
     const withCapability = (line, requirements) => `  ${line}${this.formatCapabilitySuffix(requirements)}`;
@@ -170,6 +194,16 @@ class CommandDispatcher {
     const rawParts = trimmed.split(/\s+/).filter(Boolean);
     const lowerParts = rawParts.map((part) => part.toLowerCase());
     const command = lowerParts[0] || '';
+
+    // 档位检查放在 lock/unlock 之前: 名单外(none)一律静默; 半信任(semi)只放行 lock/unlock,
+    // 其余静默忽略——不回执, 与"非受信任玩家私聊命令被忽略"的观感保持一致。
+    const playerTier = this.resolvePlayerTier(context);
+    if (playerTier === 'none') {
+      return true;
+    }
+    if (playerTier === 'semi' && !this.isSemiTrustedAllowedCommand(command)) {
+      return true;
+    }
 
     if (await this.lockFeature.handleLockCommand(context, rawParts)) {
       return true;
@@ -685,7 +719,17 @@ class CommandDispatcher {
 
     if (command === 'reloadwhitelist' && rawParts.length === 1) {
       const info = this.teleportFeature.refreshWhitelist();
-      context.replyInfo(`白名单已刷新，当前共有 ${info.count} 个玩家`);
+      const refreshed = [`白名单已刷新，当前共有 ${info.count} 个玩家`];
+
+      // 名单文件本身会 fs.watch 热重载; 这里是手动兜底(watcher 没启起来时用)。
+      if (this.trustedPlayersStore && typeof this.trustedPlayersStore.refresh === 'function') {
+        refreshed.push(`受信任 ${this.trustedPlayersStore.refresh().count} 个`);
+      }
+      if (this.semiTrustedPlayersStore && typeof this.semiTrustedPlayersStore.refresh === 'function') {
+        refreshed.push(`半信任 ${this.semiTrustedPlayersStore.refresh().count} 个`);
+      }
+
+      context.replyInfo(refreshed.join('；'));
       return true;
     }
 

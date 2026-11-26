@@ -429,7 +429,9 @@ function createDispatcher(calls, overrides = {}) {
         return { count: 2 };
       },
       ...(overrides.teleportFeature || {})
-    }
+    },
+    trustedPlayersStore: overrides.trustedPlayersStore || null,
+    semiTrustedPlayersStore: overrides.semiTrustedPlayersStore || null
   });
 }
 
@@ -708,4 +710,127 @@ test('CommandDispatcher replies configured text for unknown whisper commands', a
 
   assert.equal(handled, false);
   assert.deepEqual(context.messages, [{ type: 'info', message: '私聊仅支持命令，输入 help 查看' }]);
+});
+
+// ---- 半信任名单(新增权限档位) ----
+
+function createPlayerStore(names) {
+  const list = names.map((name) => String(name));
+  return {
+    isListed(sender) {
+      return list.some((name) => name.toLowerCase() === String(sender || '').toLowerCase());
+    },
+    refresh() {
+      return { count: list.length };
+    }
+  };
+}
+
+test('CommandDispatcher 半信任玩家只能执行 lock/unlock, 其余静默忽略', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    semiTrustedPlayersStore: createPlayerStore(['semi_user']),
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    lockFeature: {
+      async handleLockCommand(context, parts) {
+        if (String(parts[0] || '').toLowerCase() !== 'lock') return false;
+        calls.push(['lock', parts.join(' ')]);
+        return true;
+      },
+      async handleUnlockCommand(context, parts) {
+        if (String(parts[0] || '').toLowerCase() !== 'unlock') return false;
+        calls.push(['unlock']);
+        return true;
+      }
+    }
+  });
+  const context = createContext({ source: 'whisper', sender: 'semi_user' });
+
+  const results = [];
+  for (const line of ['goto 1 2 3', 'send /op semi_user', 'broadcast send hi', 'script evil.txt', 'stop', 'vaultqueue --start', 'lockstatus', 'help']) {
+    results.push(await dispatcher.dispatch(line, context));
+  }
+
+  assert.deepEqual(results, [true, true, true, true, true, true, true, true]);
+  assert.deepEqual(context.messages, [], '被拦下时不回执(静默)');
+  assert.deepEqual(calls, [], '一条都不应真正执行');
+
+  assert.equal(await dispatcher.dispatch('lock 1h 挂机', context), true);
+  assert.equal(await dispatcher.dispatch('unlock', context), true);
+  assert.deepEqual(calls, [['lock', 'lock 1h 挂机'], ['unlock']]);
+});
+
+test('CommandDispatcher 受信任玩家不受半信任闸门影响', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    semiTrustedPlayersStore: createPlayerStore(['semi_user'])
+  });
+  const context = createContext({ source: 'whisper', sender: 'admin_user' });
+
+  await dispatcher.dispatch('goto 1 2 3', context);
+
+  assert.deepEqual(calls, [['goto', 1, 2, 3, []]]);
+});
+
+test('CommandDispatcher 名单外玩家的 whisper 一律静默(纵深防御)', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    semiTrustedPlayersStore: createPlayerStore(['semi_user'])
+  });
+  const context = createContext({ source: 'whisper', sender: 'stranger' });
+
+  const handled = await dispatcher.dispatch('goto 1 2 3', context);
+
+  assert.equal(handled, true);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(context.messages, []);
+});
+
+test('CommandDispatcher 按 sender 重算档位: broadcast 复制过来的半信任玩家同样被拦', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    semiTrustedPlayersStore: createPlayerStore(['semi_user'])
+  });
+
+  const semiBroadcast = createContext({ source: 'broadcast', sender: 'semi_user' });
+  await dispatcher.dispatch('inv dropall', semiBroadcast);
+  assert.deepEqual(calls, [], '半信任玩家不能借 broadcast 绕到其它 bot 上执行');
+  assert.deepEqual(semiBroadcast.messages, []);
+
+  const trustedBroadcast = createContext({ source: 'broadcast', sender: 'admin_user' });
+  await dispatcher.dispatch('inv dropall', trustedBroadcast);
+  assert.deepEqual(calls, [['inv', 'inv dropall']]);
+});
+
+test('CommandDispatcher 面板/控制台来源不受名单档位影响', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    semiTrustedPlayersStore: createPlayerStore(['semi_user'])
+  });
+  const context = createContext({ source: 'http', sender: 'panel' });
+
+  await dispatcher.dispatch('goto 1 2 3', context);
+
+  assert.deepEqual(calls, [['goto', 1, 2, 3, []]]);
+});
+
+test('CommandDispatcher reloadwhitelist 同时刷新受信任与半信任名单', async () => {
+  const calls = [];
+  const dispatcher = createDispatcher(calls, {
+    trustedPlayersStore: createPlayerStore(['admin_user']),
+    semiTrustedPlayersStore: createPlayerStore(['semi_user'])
+  });
+  const context = createContext({ source: 'whisper', sender: 'admin_user' });
+
+  await dispatcher.dispatch('reloadwhitelist', context);
+
+  assert.equal(context.messages.length, 1);
+  assert.equal(
+    context.messages[0].message,
+    '白名单已刷新，当前共有 2 个玩家；受信任 1 个；半信任 1 个'
+  );
 });

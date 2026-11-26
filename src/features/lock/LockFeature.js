@@ -7,6 +7,9 @@ class LockFeature {
     this.logger = options.logger;
     this.lockHistoryPath = options.lockHistoryPath || path.join(process.cwd(), 'lock_history.txt');
     this.onExpire = typeof options.onExpire === 'function' ? options.onExpire : null;
+    // 注入式判定: 半信任玩家只能解自己建的锁, 受信任玩家可解任意锁。
+    // 未注入时(单测/旧路径)保持原行为: whisper 来源都可以解锁。
+    this.isTrustedPlayer = typeof options.isTrustedPlayer === 'function' ? options.isTrustedPlayer : null;
     this.activeTeleportLock = null;
     this.activeTeleportLockTimer = null;
   }
@@ -431,6 +434,16 @@ class LockFeature {
     if (!status.locked) {
       context.replyInfo('当前未锁定');
       return true;
+    }
+
+    // 半信任玩家不能抢解别人的锁: 只有锁定人本身或受信任玩家可以解锁
+    if (context.source === 'whisper' && context.sender && typeof this.isTrustedPlayer === 'function') {
+      const isOwner = this.isTeleportLockOwner(context.sender);
+      const isTrusted = this.isTrustedPlayer(context.sender) === true;
+      if (!isOwner && !isTrusted) {
+        context.replyError('只有锁定人或受信任玩家可以解锁');
+        return true;
+      }
     }
 
     this.unlockActiveTeleportLock(

@@ -738,3 +738,74 @@ test('ChatFeature only executes custom whisper commands from trusted players', a
   assert.deepEqual(commands, []);
   assert.deepEqual(contexts, []);
 });
+
+test('ChatFeature 半信任玩家的私聊也会进 dispatcher(由后者做命令白名单)', async () => {
+  const commands = [];
+  const contexts = [];
+  const feature = new ChatFeature({
+    runtime: {
+      createCommandContext(options) {
+        contexts.push(options);
+        return { options };
+      },
+      async executeCommand(content, context) {
+        commands.push([content, context]);
+      }
+    },
+    teleportFeature: {
+      handleTeleportRequest() {},
+      handleTeleportHereRequest() {}
+    },
+    trustedPlayers: ['example_player'],
+    semiTrustedPlayersStore: {
+      isListed(sender) {
+        return String(sender).toLowerCase() === 'semi_user';
+      }
+    },
+    activityLogFeature: {
+      logChatMessage() {}
+    }
+  });
+
+  await feature.handleMessage('semi_user whispers to you: lock 1h 挂机');
+  await feature.handleMessage('stranger whispers to you: lock 1h 挂机');
+
+  assert.deepEqual(contexts, [{ source: 'whisper', sender: 'semi_user' }]);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'lock 1h 挂机');
+});
+
+test('ChatFeature 半信任名单热重载后立即生效(不缓存)', async () => {
+  const commands = [];
+  let listed = false;
+  const feature = new ChatFeature({
+    runtime: {
+      createCommandContext(options) {
+        return { options };
+      },
+      async executeCommand(content) {
+        commands.push(content);
+      }
+    },
+    teleportFeature: {
+      handleTeleportRequest() {},
+      handleTeleportHereRequest() {}
+    },
+    trustedPlayers: [],
+    semiTrustedPlayersStore: {
+      isListed(sender) {
+        return listed && String(sender).toLowerCase() === 'late_user';
+      }
+    },
+    activityLogFeature: {
+      logChatMessage() {}
+    }
+  });
+
+  await feature.handleMessage('late_user whispers to you: unlock');
+  assert.deepEqual(commands, []);
+
+  listed = true;
+  await feature.handleMessage('late_user whispers to you: unlock');
+  assert.deepEqual(commands, ['unlock']);
+});

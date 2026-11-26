@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { TrustedPlayersStore, mergePlayerLists } = require('../src/features/trustedPlayers/TrustedPlayersStore');
+const { TrustedPlayersStore, mergePlayerLists, isPlayerListed } = require('../src/features/trustedPlayers/TrustedPlayersStore');
 
 async function waitFor(predicate, timeoutMs = 2000, intervalMs = 20) {
   const deadline = Date.now() + timeoutMs;
@@ -66,8 +66,8 @@ test('TrustedPlayersStore ignores trustedPlayers.txt when mergeParent is disable
   store.refresh();
 
   assert.deepEqual(store.getEntries(), ['StaticUser']);
-  assert.deepEqual(store.fileTrustedPlayers, []);
-  assert.equal(store.getTrustedPlayersFilePath(), path.join(tempRoot, 'trustedPlayers.txt'));
+  assert.deepEqual(store.filePlayers, []);
+  assert.equal(store.getPlayersFilePath(), path.join(tempRoot, 'trustedPlayers.txt'));
   assert.equal(store.isTrustedPlayer('FileUser'), false);
   assert.equal(store.isTrustedPlayer('StaticUser'), true);
 });
@@ -100,4 +100,88 @@ test('TrustedPlayersStore auto refreshes file players via fs.watch and stops wat
   store.stop();
   assert.equal(store.watcher, null);
   assert.equal(store.refreshDebounceTimer, null);
+});
+
+test('TrustedPlayersStore 用 listName 读半信任名单, 与受信任名单互不干扰', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-semi-players-'));
+  fs.writeFileSync(path.join(tempRoot, 'trustedPlayers.txt'), 'FullUser\n', 'utf8');
+  fs.writeFileSync(path.join(tempRoot, 'semiTrustedPlayers.txt'), 'SemiUser\n', 'utf8');
+
+  const config = {
+    trustedPlayersMergeParent: true,
+    trustedPlayers: ['StaticFull'],
+    trustedPlayersFile: 'trustedPlayers.txt',
+    semiTrustedPlayersMergeParent: true,
+    semiTrustedPlayers: ['StaticSemi'],
+    semiTrustedPlayersFile: 'semiTrustedPlayers.txt'
+  };
+
+  const trusted = new TrustedPlayersStore({ config, paths: { accountDir: tempRoot } });
+  const semi = new TrustedPlayersStore({
+    config,
+    paths: { accountDir: tempRoot },
+    listName: 'semiTrustedPlayers',
+    logPrefix: '[SEMI]'
+  });
+
+  trusted.refresh();
+  semi.refresh();
+
+  assert.deepEqual(trusted.getEntries(), ['StaticFull', 'FullUser']);
+  assert.deepEqual(semi.getEntries(), ['StaticSemi', 'SemiUser']);
+  assert.equal(trusted.isListed('SemiUser'), false);
+  assert.equal(semi.isListed('FullUser'), false);
+  assert.equal(semi.getPlayersFilePath(), path.join(tempRoot, 'semiTrustedPlayers.txt'));
+});
+
+test('半信任名单的 file 同样要求 MergeParent=true 才参与(与 trustedPlayers 一致)', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-semi-no-merge-'));
+  fs.writeFileSync(path.join(tempRoot, 'semiTrustedPlayers.txt'), 'FileSemi\n', 'utf8');
+
+  const store = new TrustedPlayersStore({
+    config: {
+      semiTrustedPlayers: ['StaticSemi'],
+      semiTrustedPlayersFile: 'semiTrustedPlayers.txt'
+    },
+    paths: { accountDir: tempRoot },
+    listName: 'semiTrustedPlayers'
+  });
+
+  store.start();
+  assert.deepEqual(store.getEntries(), ['StaticSemi']);
+  assert.equal(store.watcher, null);
+  store.stop();
+});
+
+test('TrustedPlayersStore 的 watcher 挂了 error 监听(避免冒到 uncaughtException)', (t) => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-trusted-watch-error-'));
+  fs.writeFileSync(path.join(tempRoot, 'trustedPlayers.txt'), 'A\n', 'utf8');
+
+  const store = new TrustedPlayersStore({
+    config: {
+      trustedPlayersMergeParent: true,
+      trustedPlayersFile: 'trustedPlayers.txt'
+    },
+    paths: { accountDir: tempRoot }
+  });
+
+  t.after(() => store.stop());
+  store.start();
+
+  assert.ok(store.watcher);
+  assert.equal(store.watcher.listenerCount('error'), 1);
+});
+
+test('isPlayerListed 同时兼容真实 store 与历史测试替身', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-is-listed-'));
+  const store = new TrustedPlayersStore({
+    config: { trustedPlayers: ['RealUser'] },
+    paths: { accountDir: tempRoot }
+  });
+  store.refresh();
+
+  assert.equal(isPlayerListed(store, 'realuser'), true);
+  assert.equal(isPlayerListed(store, 'other'), false);
+  assert.equal(isPlayerListed(null, 'RealUser'), false);
+  assert.equal(isPlayerListed({ isTrustedPlayer: (name) => name === 'LegacyUser' }, 'LegacyUser'), true);
 });

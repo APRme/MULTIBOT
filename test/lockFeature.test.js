@@ -226,3 +226,58 @@ test('LockFeature usage text explains the true/false flag', async () => {
   assert.ok(context2.messages.some((entry) => entry.message.includes('false=')));
   feature.stop();
 });
+
+test('LockFeature 半信任玩家不能解别人的锁, 只有锁定人或受信任玩家可以', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-lock-unlock-owner-'));
+  const lockHistoryPath = path.join(tempDir, 'lock_history.txt');
+  const feature = new LockFeature({
+    lockHistoryPath,
+    isTrustedPlayer: (sender) => String(sender).toLowerCase() === 'full_user'
+  });
+  const ownerContext = createMockContext('whisper', 'semi_user');
+
+  await feature.handleLockCommand(ownerContext, ['lock', '1h', '挂机']);
+
+  const semiContext = createMockContext('whisper', 'semi_other');
+  assert.equal(await feature.handleUnlockCommand(semiContext, ['unlock']), true);
+  assert.equal(feature.getTeleportLockStatus().locked, true, '半信任他人不能抢解');
+  assert.match(semiContext.messages[0].message, /只有锁定人或受信任玩家可以解锁/);
+
+  const trustedContext = createMockContext('whisper', 'full_user');
+  assert.equal(await feature.handleUnlockCommand(trustedContext, ['unlock']), true);
+  assert.equal(feature.getTeleportLockStatus().locked, false, '受信任玩家仍可解任意锁');
+  feature.stop();
+});
+
+test('LockFeature 锁定人本人可以解锁自己建的锁', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-lock-unlock-self-'));
+  const lockHistoryPath = path.join(tempDir, 'lock_history.txt');
+  const feature = new LockFeature({
+    lockHistoryPath,
+    isTrustedPlayer: () => false
+  });
+  const ownerContext = createMockContext('whisper', 'semi_user');
+
+  await feature.handleLockCommand(ownerContext, ['lock', '1h', '挂机']);
+  assert.equal(feature.getTeleportLockStatus().locked, true);
+
+  assert.equal(await feature.handleUnlockCommand(createMockContext('whisper', 'semi_user'), ['unlock']), true);
+  assert.equal(feature.getTeleportLockStatus().locked, false);
+  feature.stop();
+});
+
+test('LockFeature 面板/控制台解锁不受名单限制', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-lock-unlock-panel-'));
+  const lockHistoryPath = path.join(tempDir, 'lock_history.txt');
+  const feature = new LockFeature({
+    lockHistoryPath,
+    isTrustedPlayer: () => false
+  });
+
+  await feature.handleLockCommand(createMockContext('whisper', 'semi_user'), ['lock', '1h', '挂机']);
+  assert.equal(feature.getTeleportLockStatus().locked, true);
+
+  assert.equal(await feature.handleUnlockCommand(createMockContext('console', 'panel'), ['unlock']), true);
+  assert.equal(feature.getTeleportLockStatus().locked, false);
+  feature.stop();
+});

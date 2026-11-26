@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getTimestamp } = require('../../util/time');
+const { isPlayerListed } = require('../trustedPlayers/TrustedPlayersStore');
 
 class TeleportFeature {
   constructor(options = {}) {
@@ -10,6 +11,7 @@ class TeleportFeature {
     this.paths = options.paths || {};
     this.lockFeature = options.lockFeature;
     this.trustedPlayersStore = options.trustedPlayersStore || null;
+    this.semiTrustedPlayersStore = options.semiTrustedPlayersStore || null;
     this.whitelistEntries = [];
     this.whitelistLoadedAt = null;
     this.whitelistWatcher = null;
@@ -47,13 +49,24 @@ class TeleportFeature {
   }
 
   isTrustedPlayer(sender) {
-    if (this.trustedPlayersStore && typeof this.trustedPlayersStore.isTrustedPlayer === 'function') {
-      return this.trustedPlayersStore.isTrustedPlayer(sender);
+    if (this.trustedPlayersStore
+      && (typeof this.trustedPlayersStore.isListed === 'function'
+        || typeof this.trustedPlayersStore.isTrustedPlayer === 'function')) {
+      return isPlayerListed(this.trustedPlayersStore, sender);
     }
 
     const name = String(sender || '').toLowerCase();
     const trustedPlayers = Array.isArray(this.config.trustedPlayers) ? this.config.trustedPlayers : [];
     return trustedPlayers.some((player) => String(player).toLowerCase() === name);
+  }
+
+  // 半信任玩家可以触发 tpahere 进站放行(普通 tpa 仍只受 teleport.mode 管辖)
+  isSemiTrustedPlayer(sender) {
+    return isPlayerListed(this.semiTrustedPlayersStore, sender);
+  }
+
+  isTeleportHereAllowed(sender) {
+    return this.isTrustedPlayer(sender) || this.isSemiTrustedPlayer(sender);
   }
 
   getWhitelistPath() {
@@ -204,8 +217,8 @@ class TeleportFeature {
   }
 
   handleTeleportHereRequest(sender) {
-    if (!this.isTrustedPlayer(sender)) {
-      this.denyTeleport(sender, '不在信任玩家列表');
+    if (!this.isTeleportHereAllowed(sender)) {
+      this.denyTeleport(sender, '不在受信任/半信任名单');
       return;
     }
 

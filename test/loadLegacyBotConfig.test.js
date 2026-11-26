@@ -206,3 +206,53 @@ test('loadLegacyBotConfig keeps chat.unknownWhisperReply custom text and rejects
   const config2 = loadLegacyBotConfig(configPath);
   assert.equal(config2.chat.unknownWhisperReply, '');
 });
+
+test('loadLegacyBotConfig defaults semiTrustedPlayers to empty and merge to disabled', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-legacy-config-semi-default-'));
+  const configPath = path.join(tempRoot, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({}), 'utf8');
+
+  const config = loadLegacyBotConfig(configPath);
+
+  assert.deepEqual(config.semiTrustedPlayers, []);
+  assert.equal(config.semiTrustedPlayersFile, null);
+  assert.equal(config.semiTrustedPlayersMergeParent, false);
+});
+
+test('loadLegacyBotConfig merges semiTrustedPlayers from inherited config when enabled', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-legacy-config-semi-merge-'));
+  const inheritedPath = path.join(tempRoot, 'default.config.json');
+  const configPath = path.join(tempRoot, 'config.json');
+
+  fs.writeFileSync(inheritedPath, JSON.stringify({
+    semiTrustedPlayersMergeParent: true,
+    semiTrustedPlayers: ['SharedSemi'],
+    semiTrustedPlayersFile: '../semiTrustedPlayers.txt'
+  }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({
+    semiTrustedPlayers: ['InstanceSemi']
+  }), 'utf8');
+
+  const config = loadLegacyBotConfig(configPath, { inheritedConfigPath: inheritedPath });
+
+  assert.deepEqual(config.semiTrustedPlayers, ['SharedSemi', 'InstanceSemi']);
+  assert.equal(config.semiTrustedPlayersFile, '../semiTrustedPlayers.txt');
+  assert.equal(config.semiTrustedPlayersMergeParent, true);
+});
+
+test('loadLegacyBotConfig keeps instance semiTrustedPlayers when merge is disabled', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-legacy-config-semi-no-merge-'));
+  const inheritedPath = path.join(tempRoot, 'default.config.json');
+  const configPath = path.join(tempRoot, 'config.json');
+
+  fs.writeFileSync(inheritedPath, JSON.stringify({
+    semiTrustedPlayers: ['SharedSemi']
+  }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({
+    semiTrustedPlayers: ['InstanceSemi']
+  }), 'utf8');
+
+  const config = loadLegacyBotConfig(configPath, { inheritedConfigPath: inheritedPath });
+
+  assert.deepEqual(config.semiTrustedPlayers, ['InstanceSemi']);
+});

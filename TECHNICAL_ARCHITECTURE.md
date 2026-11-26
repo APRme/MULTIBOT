@@ -263,6 +263,30 @@ MULTIBOT/
 - `ChatFeature` 判断谁可以私聊执行命令
 - `TeleportFeature` 判断 `trustedPlayers` 模式和 `tpahere`
 
+### 4.5.1 半信任名单（`semiTrustedPlayers`）
+
+`TrustedPlayersStore` 现在被实例化两次，第二份用 `listName: 'semiTrustedPlayers'` 读取
+`semiTrustedPlayers` / `semiTrustedPlayersFile` / `semiTrustedPlayersMergeParent`，其余逻辑完全复用：
+
+- 合并、去重、`#` 注释、BOM/CRLF 容错、`fs.watch` 防抖热重载（保存后约 0.1 秒生效）
+- 与 `trustedPlayers` 一样：**文件只在对应 `MergeParent === true` 时才参与**（历史语义，保持一致）
+- 两个 store 各自持有一个 watcher；指向同一目录时互不干扰（按 basename 过滤，实测不误刷新）
+
+档位判定集中在 `CommandDispatcher.resolvePlayerTier(context)`，**每条命令按 `context.sender` 现算**，
+不做连接期缓存——这样热重载立即生效，也让 `broadcast` 复制 source/sender 到其它 bot 的路径无法绕过权限：
+
+| 档位 | 判定 | 私聊命令 |
+| --- | --- | --- |
+| `full` | 受信任名单内 / 面板 / 控制台 / 脚本调度 / 无 sender | 全部 |
+| `semi` | 半信任名单内 | 仅 `lock`、`unlock`（其余静默忽略） |
+| `none` | 名单外（仅纵深防御，正常不会出现） | 全部忽略 |
+
+`TeleportFeature.handleTeleportHereRequest` 对 `full` 与 `semi` 都放行（仍受 `lock` 限制）；
+普通 `tpa` 仍只按 `teleport.mode` 处理，不受这一档影响。
+
+`LockFeature` 通过注入的 `isTrustedPlayer` 谓词区分解锁边界：whisper 来源必须是"锁定人本人或受信任玩家"，
+面板/控制台不受限。
+
 ### 4.6 合并顺序
 
 当前的配置优先级是：
@@ -642,6 +666,7 @@ feature 通常遵循以下模式：
 - 记录某个 bot 当前是否被某玩家锁定
 - 决定锁期间允许哪些 whisper 命令通过
 - 防止 `broadcast` 这类命令绕过锁限制
+- 区分解锁边界：半信任玩家只能解自己建的锁，受信任玩家/面板可解任意锁（`isTrustedPlayer` 谓词由 runtime 注入）
 
 这能保证：
 

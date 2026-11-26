@@ -188,6 +188,10 @@ function getDefaultLegacyConfig() {
     trustedPlayers: DEFAULT_TRUSTED_PLAYERS.slice(),
     trustedPlayersMergeParent: false,
     trustedPlayersFile: null,
+    // 半信任名单: 只放行 tpahere 进站请求与 lock/unlock 私聊命令
+    semiTrustedPlayers: [],
+    semiTrustedPlayersMergeParent: false,
+    semiTrustedPlayersFile: null,
     autoRestart: 0,
     teleport: {
       mode: 'whitelist',
@@ -348,6 +352,10 @@ function normalizeLegacyConfig(rawConfig, defaultConfig = getDefaultLegacyConfig
       rawConfig.trustedPlayersMergeParent,
       defaultConfig.trustedPlayersMergeParent
     ),
+    semiTrustedPlayersMergeParent: normalizeBoolean(
+      rawConfig.semiTrustedPlayersMergeParent,
+      defaultConfig.semiTrustedPlayersMergeParent
+    ),
     autoRestart: normalizeNonNegativeNumber(rawConfig.autoRestart, defaultConfig.autoRestart),
     teleport: {
       ...defaultConfig.teleport,
@@ -449,6 +457,16 @@ function loadLegacyBotConfig(legacyConfigPath, options = {}) {
     mergedRawConfig.trustedPlayers = mergePlayerLists(
       inheritedRawConfig.trustedPlayers,
       instanceRawConfig.trustedPlayers
+    );
+  }
+
+  if (
+    mergedRawConfig.semiTrustedPlayersMergeParent === true &&
+    (Array.isArray(inheritedRawConfig.semiTrustedPlayers) || Array.isArray(instanceRawConfig.semiTrustedPlayers))
+  ) {
+    mergedRawConfig.semiTrustedPlayers = mergePlayerLists(
+      inheritedRawConfig.semiTrustedPlayers,
+      instanceRawConfig.semiTrustedPlayers
     );
   }
 

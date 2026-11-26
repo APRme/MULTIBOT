@@ -95,6 +95,7 @@
 - `capabilities.entityHandling`
 - `capabilities.terrainHandling`
 - `trustedPlayersFile`
+- `semiTrustedPlayersFile`（半信任名单：只放行 `tpahere` 进站与 `lock`/`unlock`）
 - `attack.autoAttack`
 - `attack.range`
 - `attack.intervalTicks`
@@ -449,6 +450,32 @@ playerName
 - `whitelist.txt` 只控制普通 TPA；`trustedPlayers` / `trustedPlayersFile` 控制私聊命令和 `tpahere`
 - 白名单和脚本定时执行的完整示范见 `CONFIGURATION_GUIDE.md`
 
+### 半信任玩家（`semiTrustedPlayers`）
+
+在"全权受信任玩家"和"只能被动 TPA"之间还有一档：半信任玩家可以私聊 bot，但**只放行两条命令**。
+
+```json
+{
+  "semiTrustedPlayersMergeParent": true,
+  "semiTrustedPlayers": ["example_friend"],
+  "semiTrustedPlayersFile": "../semiTrustedPlayers.txt"
+}
+```
+
+| 能力 | 受信任玩家 | 半信任玩家 | 其他玩家 |
+| --- | --- | --- | --- |
+| 私聊 `lock <时长> <原因>` | 允许 | 允许 | 忽略 |
+| 私聊 `unlock` | 允许（任意锁） | 允许（仅自己建的锁） | 忽略 |
+| 私聊其他任何命令 | 允许 | **静默忽略**（无回执） | 忽略 |
+| 进站 `tpahere`（别人请 bot 过去） | 接受（未锁时） | 接受（未锁时） | 拒绝 |
+| 进站普通 `tpa` | 按 `teleport.mode` | 按 `teleport.mode`（不受这一档影响） | 按 `teleport.mode` |
+
+- 三个配置键与 `trustedPlayers` 一一对应：`semiTrustedPlayers` / `semiTrustedPlayersFile` / `semiTrustedPlayersMergeParent`
+- 名单文件同样**只在 `semiTrustedPlayersMergeParent: true` 时才参与**（与 `trustedPlayersFile` 行为一致）
+- 文件同样由 `fs.watch` 热重载（保存后约 0.1 秒生效），无需重启或重连
+- 因为只放行这两条命令，`send` / `broadcast` / `script` / `vaultqueue` 这些旁路对半信任玩家自动失效
+- `unlock` 的边界由 `LockFeature` 执行：半信任玩家不能解别人的锁，受信任玩家和面板不受限制
+
 ## 新环境安装
 
 `MULTIBOT` 是独立 Node.js 项目，新设备部署时在本目录安装依赖：
@@ -755,8 +782,9 @@ Authorization: Bearer <token>
 - `broadcast` 当前仅支持三类子命令：`broadcast send <内容>`、`broadcast inv <子命令>` 和 `broadcast eat <物品id>`
 - `broadcast inv dropall` 会对所有在线 bot 生效；锁期间会按 `inv` 命令读写属性继续受限，不可绕过
 - `broadcast eat bread` 会让所有在线 bot 尝试执行 `eat bread`；锁期间同样不会被 `broadcast` 绕过
-- `reloadwhitelist` 使用显式缓存与 `fs.watch` 自动刷新，不再每次请求都读文件
+- `reloadwhitelist` 使用显式缓存与 `fs.watch` 自动刷新，不再每次请求都读文件；同时会顺手重读受信任 / 半信任名单（`fs.watch` 失效时的手动兜底）
 - `trustedPlayersFile` 可追加私聊控制 / `tpahere` 的受信任玩家，并通过 `fs.watch` 自动热重载
+- `semiTrustedPlayersFile` 可追加"只放行 `lock`/`unlock` + `tpahere` 进站"的半信任玩家，同样热重载
 - 旧配置里的 `behavior.whitelistReloadMinutes` 目前仅为兼容保留，不再驱动定时刷新
 - `dig x1 y1 z1 x2 y2 z2` 为按层范围挖掘，`stopdig` 可中断
 - `script` 只解析 bot 自己目录和 `MULTIBOT/scripts`

@@ -791,6 +791,9 @@ java -jar .\ViaProxy-3.4.12.jar config .\viaproxy.yml
 | `trustedPlayers` | string[] | 内置名单 | 受信任玩家列表，用于私聊控制、TPA 等逻辑 |
 | `trustedPlayersMergeParent` | boolean | `false` | 是否把上层 `default.config.json` 里的 `trustedPlayers` 与当前实例的 `trustedPlayers` 合并 |
 | `trustedPlayersFile` | string / null | `null` | 额外受信任玩家文件，相对 bot 目录，支持热重载 |
+| `semiTrustedPlayers` | string[] | `[]` | 半信任玩家列表：私聊只放行 `lock`/`unlock`，并允许其 `tpahere` 进站 |
+| `semiTrustedPlayersMergeParent` | boolean | `false` | 是否把上层 `default.config.json` 里的 `semiTrustedPlayers` 与当前实例的合并 |
+| `semiTrustedPlayersFile` | string / null | `null` | 额外半信任玩家文件，相对 bot 目录，支持热重载 |
 | `autoRestart` | number | `0` | legacy 主动重启周期，单位分钟；`0` 表示关闭 |
 | `fish` | boolean | `false` | bot 上线后是否自动开始钓鱼 |
 
@@ -802,6 +805,9 @@ java -jar .\ViaProxy-3.4.12.jar config .\viaproxy.yml
 - 这个开关只影响 `trustedPlayers` 和 `trustedPlayersFile` 是否参与最终名单，不会影响 `teleport.whitelistFile`
 - `trustedPlayersFile` 只有在 `trustedPlayersMergeParent` 开启时才会参与有效名单，文件修改后会通过 `fs.watch` 自动刷新
 - `trustedPlayersFile` 文件每行一个玩家名；空行和 `#` 开头的行会被忽略
+- `semiTrustedPlayers*` 三个键与 `trustedPlayers*` 一一对应、语义相同（含"文件只在 MergeParent 开启时参与"这一条）
+- 半信任玩家可以私聊 bot，但只有 `lock` 和 `unlock` 会被执行，其余命令**静默忽略且不回执**；`tpahere` 进站请求会被接受（受 `lock` 限制），普通 `tpa` 仍只按 `teleport.mode` 处理
+- `unlock` 的边界：半信任玩家只能解自己创建的锁；受信任玩家与面板/控制台不受限制
 
 ### 4.2 `teleport`
 
@@ -1415,14 +1421,22 @@ example_player
 ServerOwner
 ```
 
+配套 `semiTrustedPlayers.txt` 示例（可选，只在需要"半信任"这一档时创建）：
+
+```txt
+# 半信任玩家: 私聊只放行 lock/unlock, 并允许 tpahere 进站
+example_friend
+```
+
 推荐关系：
 
 - `teleport.mode = "whitelist"`：普通 TPA 自动接受只查 `whitelist.txt`
 - `teleport.mode = "trustedPlayers"`：普通 TPA 自动接受查有效受信任玩家名单
 - `trustedPlayers`：直接写在 JSON 里的受信任玩家
 - `trustedPlayersFile`：额外受信任玩家文件，保存后会热重载
+- `semiTrustedPlayers` / `semiTrustedPlayersFile`：半信任玩家（只放行 `lock`/`unlock` 与 `tpahere` 进站），文件保存后同样热重载
 - `teleport.whitelistFile`：普通 TPA 白名单文件，保存后会热重载
-- `tpahere`：始终要求发送者属于有效受信任玩家，并且受 `lock` 限制
+- `tpahere`：要求发送者属于有效受信任玩家**或半信任玩家**，并且受 `lock` 限制
 
 ### 5.4 单 bot `config.json`
 

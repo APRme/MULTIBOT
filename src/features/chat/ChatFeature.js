@@ -1,3 +1,5 @@
+const { isPlayerListed } = require('../trustedPlayers/TrustedPlayersStore');
+
 function renderChatMessage(value) {
   if (!value) return '';
 
@@ -326,6 +328,7 @@ class ChatFeature {
     this.whisperMatchers = compileWhisperMatchers(options.whisperMatchers);
     this.trustedPlayers = Array.isArray(options.trustedPlayers) ? options.trustedPlayers : [];
     this.trustedPlayersStore = options.trustedPlayersStore || null;
+    this.semiTrustedPlayersStore = options.semiTrustedPlayersStore || null;
     this.activityLogFeature = options.activityLogFeature || null;
     this.bot = null;
     this.messageHandler = null;
@@ -350,12 +353,19 @@ class ChatFeature {
   }
 
   isTrustedPlayer(sender) {
-    if (this.trustedPlayersStore && typeof this.trustedPlayersStore.isTrustedPlayer === 'function') {
-      return this.trustedPlayersStore.isTrustedPlayer(sender);
+    if (this.trustedPlayersStore
+      && (typeof this.trustedPlayersStore.isListed === 'function'
+        || typeof this.trustedPlayersStore.isTrustedPlayer === 'function')) {
+      return isPlayerListed(this.trustedPlayersStore, sender);
     }
 
     const name = String(sender || '').toLowerCase();
     return this.trustedPlayers.some((player) => String(player).toLowerCase() === name);
+  }
+
+  // 半信任玩家: 私聊命令只有 lock/unlock 会真正执行(其余在 CommandDispatcher 静默忽略)
+  isSemiTrustedPlayer(sender) {
+    return isPlayerListed(this.semiTrustedPlayersStore, sender);
   }
 
   // 服务端常用 scoreboard team 的 prefix/suffix 给玩家名加"称号/组织"前缀:
@@ -436,7 +446,8 @@ class ChatFeature {
       const sender = whisper.sender;
       const content = whisper.content;
 
-      if (this.isTrustedPlayer(sender)) {
+      // 受信任玩家全权; 半信任玩家同样交给 dispatcher, 由后者按命令白名单过滤
+      if (this.isTrustedPlayer(sender) || this.isSemiTrustedPlayer(sender)) {
         const context = this.runtime.createCommandContext({
           source: 'whisper',
           sender

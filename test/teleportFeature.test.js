@@ -192,3 +192,79 @@ test('TeleportFeature tpahere obeys lock and owner bypass', (t) => {
     '/minecraft:w Owner 已接受你的传送请求。'
   ]);
 });
+
+test('TeleportFeature tpahere 放行半信任名单(普通 tpa 仍走 teleport.mode)', (t) => {
+  const chats = [];
+  const feature = new TeleportFeature({
+    config: {
+      trustedPlayers: ['full_user'],
+      teleport: {
+        mode: 'whitelist'
+      }
+    },
+    semiTrustedPlayersStore: {
+      isListed(sender) {
+        return String(sender).toLowerCase() === 'semi_user';
+      }
+    },
+    lockFeature: {
+      getTeleportLockStatus() {
+        return { locked: false };
+      },
+      isTeleportLockOwner() {
+        return false;
+      }
+    }
+  });
+
+  feature.attach(createBot(chats));
+  t.after(() => feature.stop());
+  feature.handleTeleportHereRequest('semi_user');
+  feature.handleTeleportHereRequest('full_user');
+  feature.handleTeleportHereRequest('stranger');
+
+  assert.deepEqual(chats, [
+    '/tpaccept',
+    '/minecraft:w semi_user 已接受你的传送请求。',
+    '/tpaccept',
+    '/minecraft:w full_user 已接受你的传送请求。',
+    '/tpdeny'
+  ]);
+});
+
+test('TeleportFeature 半信任玩家的 tpahere 仍受锁限制', (t) => {
+  const chats = [];
+  const feature = new TeleportFeature({
+    config: {
+      trustedPlayers: [],
+      teleport: {
+        mode: 'whitelist'
+      }
+    },
+    semiTrustedPlayersStore: {
+      isListed(sender) {
+        return String(sender).toLowerCase() === 'semi_user';
+      }
+    },
+    lockFeature: {
+      getTeleportLockStatus() {
+        return {
+          locked: true,
+          owner: 'owner_user',
+          reason: 'busy',
+          remainingText: '10m'
+        };
+      },
+      isTeleportLockOwner(sender) {
+        return String(sender).toLowerCase() === 'owner_user';
+      }
+    }
+  });
+
+  feature.attach(createBot(chats));
+  t.after(() => feature.stop());
+  feature.handleTeleportHereRequest('semi_user');
+
+  assert.equal(chats[0], '/tpdeny semi_user');
+  assert.match(chats[1], /已锁定/);
+});
