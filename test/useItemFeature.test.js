@@ -61,8 +61,8 @@ test('useitem 主手: 发 use_item(hand=0) 并带当前视角与共享 sequence'
   assert.equal(writes[0].name, 'use_item');
   assert.equal(writes[0].payload.hand, 0);
   assert.equal(writes[0].payload.sequence, 42);
-  assert.equal(writes[0].payload.rotation.x, 0);
-  assert.equal(writes[0].payload.rotation.y, 180);
+  assert.equal(writes[0].payload.rotation.x, 180);
+  assert.equal(writes[0].payload.rotation.y, 0);
   assert.match(context.messages[0].message, /已使用手中物品: diamond_helmet/);
 });
 
@@ -175,6 +175,25 @@ test('useitem 坐标 + 副手: 委托 handleUseBlockWithHand(1)', async () => {
   await feature.useOnBlock(context, 3, 64, 5, 'offhand');
 
   assert.deepEqual(calls, [['offhand', 3, 64, 5, 1]]);
+});
+
+test('useitem rotation 字段顺序: x=yaw, y=pitch(按 ServerboundUseItemPacket 的 yRot->xRot)', async () => {
+  // 线上顺序是 hand -> sequence -> yRot -> xRot, 而 rotation 是 vec2f(先 x 后 y),
+  // 所以 x 必须是 notchian yaw、y 必须是 notchian pitch; 写反会让服务端把朝向对调。
+  const bot = createBot({
+    heldItem: { name: 'snowball' },
+    yaw: Math.PI / 3,
+    pitch: -Math.PI / 4
+  });
+  const feature = createFeature({ getSequence: () => 5 });
+  feature.attach(bot);
+
+  const context = createContext();
+  await feature.useOnHand(context, 'mainhand');
+
+  const rotation = bot.getWrites()[0].payload.rotation;
+  assert.equal(rotation.x, 120, `yaw 应写在 x, 实际 x=${rotation.x}`);
+  assert.equal(rotation.y, 45, `pitch 应写在 y, 实际 y=${rotation.y}`);
 });
 
 test('useitem detach 后不可用', async () => {

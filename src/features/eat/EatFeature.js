@@ -9,7 +9,7 @@ const EXTRA_EDIBLE_ITEM_IDS = new Set([
   'chorus_fruit'
 ]);
 
-const { toNotchianYaw, toNotchianPitch } = require('../../util/rotation');
+const { buildUseItemRotation } = require('../../util/rotation');
 
 const MANUAL_CONSUME_TIMEOUT = 2500;
 
@@ -79,10 +79,7 @@ class EatFeature {
   getCurrentUseItemRotation() {
     const yaw = Number.isFinite(this.bot?.entity?.yaw) ? this.bot.entity.yaw : 0;
     const pitch = Number.isFinite(this.bot?.entity?.pitch) ? this.bot.entity.pitch : 0;
-    return {
-      x: Math.fround(toNotchianPitch(pitch)),
-      y: Math.fround(toNotchianYaw(yaw))
-    };
+    return buildUseItemRotation(yaw, pitch);
   }
 
   async withPreservedUseItemRotation(action) {
@@ -238,19 +235,13 @@ class EatFeature {
 
   resolveUseItemRotation() {
     if (Number.isFinite(this.bot?.entity?.yaw)) {
-      return {
-        x: Math.fround(toNotchianPitch(this.bot.entity.pitch)),
-        y: Math.fround(toNotchianYaw(this.bot.entity.yaw))
-      };
+      return buildUseItemRotation(this.bot.entity.yaw, this.bot.entity.pitch);
     }
 
     if (typeof this.getRotation === 'function') {
       const raw = this.getRotation();
       if (raw && Number.isFinite(raw.yaw) && Number.isFinite(raw.pitch)) {
-        return {
-          x: Math.fround(toNotchianPitch(raw.pitch)),
-          y: Math.fround(toNotchianYaw(raw.yaw))
-        };
+        return buildUseItemRotation(raw.yaw, raw.pitch);
       }
     }
 

@@ -15,12 +15,14 @@ function toNotchianPitch(pitch) {
   return toDegrees(-pitch);
 }
 
-// use_item 的 rotation 字段: x=pitch, y=yaw, 都是 float32 的原版角度
+// use_item 的 rotation 字段是 vec2f, 线上顺序为 yRot -> xRot(见 1.21.x
+// ServerboundUseItemPacket 的读取次序, 服务端按 getYRot()/getXRot() 取用),
+// 因此 x 必须是 yaw、y 必须是 pitch。两者都是 float32 的原版角度。
 // (+0 用于把 -0 归一为 0, 便于日志与断言)
 function buildUseItemRotation(yaw, pitch) {
   return {
-    x: Math.fround(toNotchianPitch(pitch)) + 0,
-    y: Math.fround(toNotchianYaw(yaw)) + 0
+    x: Math.fround(toNotchianYaw(yaw)) + 0,
+    y: Math.fround(toNotchianPitch(pitch)) + 0
   };
 }
 

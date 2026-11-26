@@ -279,8 +279,8 @@ test('EatFeature preserves current rotation for regular consume use_item packets
   assert.equal(packets.length, 1);
   assert.equal(packets[0].name, 'use_item');
   assert.deepEqual(packets[0].payload.rotation, {
-    x: 45,
-    y: 120
+    x: 120,
+    y: 45
   });
 });
 
@@ -359,7 +359,7 @@ test('EatFeature preserves current rotation for whitelist manual consume packets
   assert.equal(packets.length, 1);
   assert.equal(packets[0].name, 'use_item');
   assert.deepEqual(packets[0].payload.rotation, {
-    x: 30,
-    y: 90
+    x: 90,
+    y: 30
   });
 });

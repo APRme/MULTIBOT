@@ -3296,10 +3296,11 @@ test('BotRuntime lightweight rotation round-trips (eat must not turn the bot)', 
   assert.ok(Math.abs(runtime.lastKnownYaw - (Math.PI - Math.PI / 2)) < 1e-9, 'yaw 应存成 PI - 90deg');
   assert.ok(Math.abs(runtime.lastKnownPitch - (-Math.PI / 4)) < 1e-9, 'pitch 应存成 -45deg');
 
-  // 进食时注入 use_item.rotation 必须原样回到 notchian 角度(否则服务端会把视角转过去)
+  // 进食时注入 use_item.rotation 必须原样回到 notchian 角度(否则服务端会把视角转过去);
+  // 字段顺序固定为 x=yaw、y=pitch(线上校验 yRot->xRot)
   const rotation = runtime.eatFeature.resolveUseItemRotation();
-  assert.ok(Math.abs(rotation.y - 90) < 0.01, `yaw 应回到 90, 实际 ${rotation.y}`);
-  assert.ok(Math.abs(rotation.x - 45) < 0.01, `pitch 应回到 45, 实际 ${rotation.x}`);
+  assert.ok(Math.abs(rotation.x - 90) < 0.01, `yaw 应写在 x 并回到 90, 实际 x=${rotation.x}`);
+  assert.ok(Math.abs(rotation.y - 45) < 0.01, `pitch 应写在 y 并回到 45, 实际 y=${rotation.y}`);
 
   runtime.eatFeature.detach();
   runtime.autoEatController.detach();
