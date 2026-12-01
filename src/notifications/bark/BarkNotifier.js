@@ -50,6 +50,7 @@ const EVENT_COOLDOWN_DEFAULTS = {
   serverAllOffline: 1800000,
   restartExhausted: 600000,
   botStuck: 1800000,
+  heapPressure: 600000,
   logFileTooLarge: 21600000,
   apiAuthFailure: 1800000,
   pushFailing: 1800000

@@ -169,6 +169,32 @@ function normalizeScriptSchedulerTaskConfig(taskConfig, index) {
   return mergedTaskConfig;
 }
 
+// 实体表兜底清扫(只对完整模式生效): 见 src/runtime/EntityTablePruner.js
+function normalizeEntityPruneConfig(rawConfig, defaultConfig = {}) {
+  const source = isPlainObject(rawConfig) ? rawConfig : {};
+  const defaults = isPlainObject(defaultConfig) ? defaultConfig : {};
+  const fallback = {
+    enabled: defaults.enabled !== false,
+    intervalMs: 30000,
+    maxDistance: 96,
+    itemTtlMs: 300000,
+    minCountToPrune: 200,
+    maxRemovalsPerSweep: 20000,
+    logIntervalMs: 300000,
+    ...defaults
+  };
+
+  return {
+    enabled: normalizeBoolean(source.enabled, fallback.enabled),
+    intervalMs: normalizeOptionalPositiveInteger(source.intervalMs, fallback.intervalMs),
+    maxDistance: normalizeOptionalPositiveInteger(source.maxDistance, fallback.maxDistance),
+    itemTtlMs: normalizeNonNegativeNumber(source.itemTtlMs, fallback.itemTtlMs),
+    minCountToPrune: normalizeOptionalPositiveInteger(source.minCountToPrune, fallback.minCountToPrune),
+    maxRemovalsPerSweep: normalizeOptionalPositiveInteger(source.maxRemovalsPerSweep, fallback.maxRemovalsPerSweep),
+    logIntervalMs: normalizeNonNegativeNumber(source.logIntervalMs, fallback.logIntervalMs)
+  };
+}
+
 function normalizeScriptSchedulerConfig(schedulerConfig) {
   const defaultSchedulerConfig = getDefaultScriptSchedulerConfig();
   const safeSchedulerConfig = isPlainObject(schedulerConfig) ? schedulerConfig : {};
@@ -209,6 +235,16 @@ function getDefaultLegacyConfig() {
       whitelistReloadMinutes: 30,
       enableResourcePack: false,
       physicsStandby: false,
+      // 实体表兜底清扫(完整模式): 距离/掉落物 TTL/已死实体, 防止 bot.entities 无界增长
+      entityPrune: {
+        enabled: true,
+        intervalMs: 30000,
+        maxDistance: 96,
+        itemTtlMs: 300000,
+        minCountToPrune: 200,
+        maxRemovalsPerSweep: 20000,
+        logIntervalMs: 300000
+      },
       // 锁自然到期后自动执行的命令(游戏内命令需带 /)；空字符串=禁用
       lockAfterExpireCommand: '/home'
     },
@@ -368,6 +404,7 @@ function normalizeLegacyConfig(rawConfig, defaultConfig = getDefaultLegacyConfig
     behavior: {
       ...defaultConfig.behavior,
       ...(isPlainObject(rawConfig.behavior) ? rawConfig.behavior : {}),
+      entityPrune: normalizeEntityPruneConfig(rawConfig.behavior?.entityPrune, defaultConfig.behavior.entityPrune),
       lockAfterExpireCommand: typeof rawConfig.behavior?.lockAfterExpireCommand === 'string'
         ? rawConfig.behavior.lockAfterExpireCommand
         : defaultConfig.behavior.lockAfterExpireCommand

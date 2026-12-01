@@ -352,6 +352,21 @@ function normalizeProtocolGuardConfig(rawConfig) {
   };
 }
 
+function normalizeHeapPressureGuardConfig(rawConfig) {
+  const source = isPlainObject(rawConfig) ? rawConfig : {};
+  const ratio = Number(source.thresholdRatio);
+
+  return {
+    enabled: source.enabled === true,
+    intervalMs: normalizePositiveInteger(source.intervalMs, 10000),
+    thresholdRatio: Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? ratio : 0.9,
+    consecutiveSamples: normalizePositiveInteger(source.consecutiveSamples, 3),
+    cooldownMs: Number.isFinite(Number(source.cooldownMs)) && Number(source.cooldownMs) >= 0
+      ? Math.trunc(Number(source.cooldownMs))
+      : 600000
+  };
+}
+
 function normalizeDiagnosticsConfig(rawConfig) {
   const source = isPlainObject(rawConfig) ? rawConfig : {};
   if (source.cpuProfileOnExit !== undefined && typeof source.cpuProfileOnExit !== 'boolean') {
@@ -429,6 +444,7 @@ const NOTIFICATION_EVENT_SPECS = {
   serverAllOffline: { offlineMs: 120000, minBots: 2, cooldownMs: 1800000 },
   restartExhausted: { cooldownMs: 600000 },
   botStuck: { stuckMs: 1800000, cooldownMs: 1800000 },
+  heapPressure: { cooldownMs: 600000 },
   logFileTooLarge: { maxBytes: 1073741824, checkIntervalMs: 3600000, cooldownMs: 21600000 },
   apiAuthFailure: { threshold: 10, windowMs: 600000, cooldownMs: 1800000 },
   pushFailing: { threshold: 3, cooldownMs: 1800000 }
@@ -780,6 +796,7 @@ function loadMasterConfig(options = {}) {
   const defaults = raw.defaults && typeof raw.defaults === 'object' ? raw.defaults : {};
   const api = raw.api && typeof raw.api === 'object' ? raw.api : {};
   const protocolGuard = normalizeProtocolGuardConfig(raw.protocolGuard);
+  const heapPressureGuard = normalizeHeapPressureGuardConfig(raw.heapPressureGuard);
   const diagnostics = normalizeDiagnosticsConfig(raw.diagnostics);
   const aggregateLogging = normalizeAggregateLoggingConfig(raw.aggregateLogging);
   const consoleConnector = normalizeConsoleConnectorConfig(raw.consoleConnector);
@@ -826,6 +843,7 @@ function loadMasterConfig(options = {}) {
       ? { ...raw.discovery }
       : {},
     protocolGuard,
+    heapPressureGuard,
     diagnostics,
     aggregateLogging,
     consoleConnector,

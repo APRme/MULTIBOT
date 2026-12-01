@@ -13,6 +13,7 @@ const {
 } = require('../session/OpenAuthClient');
 const { runWithConsoleCapture } = require('../logging/ConsoleCapture');
 const { RestartPolicy } = require('./RestartPolicy');
+const { EntityTablePruner } = require('./EntityTablePruner');
 const { LIFECYCLE_EVENTS } = require('../logging/InstanceLifecycleLogService');
 const { LockFeature } = require('../features/lock/LockFeature');
 const { TeleportFeature } = require('../features/teleport/TeleportFeature');
@@ -667,6 +668,11 @@ class BotRuntime {
       config: this.config.legacyConfig.recording,
       botConfig: this.config,
       capabilities: this.capabilities
+    });
+    // 实体表兜底清扫: 只在完整模式(有 bot.entities)时挂载, 见 EntityTablePruner
+    this.entityTablePruner = new EntityTablePruner({
+      logger: this.logger,
+      config: this.config.legacyConfig.behavior ? this.config.legacyConfig.behavior.entityPrune : null
     });
     this.chatFeature = new ChatFeature({
       runtime: this,
@@ -2134,7 +2140,9 @@ class BotRuntime {
       this.entityInteractFeature.attach(bot);
       this.fishFeature.attach(bot);
       this.monitoringFeature.attach(bot);
+      this.entityTablePruner.start(bot);
     } else {
+      this.entityTablePruner.stop();
       if (this.config.legacyConfig.fish === true) {
         this.logCapabilitySkip('fish auto start', 'because entityHandling=false');
       }
@@ -3120,6 +3128,7 @@ class BotRuntime {
 
     this.fishFeature.stop();
     this.attackFeature.stop();
+    this.entityTablePruner.stop();
     this.rideFeature.stop();
     this.autoEatController.stop();
     this.treeFarmFeature.stop();

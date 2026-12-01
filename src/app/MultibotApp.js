@@ -6,6 +6,7 @@ const { SessionService } = require('../session/SessionService');
 const { EventStream } = require('../control/EventStream');
 const { HttpApiServer } = require('../control/HttpApiServer');
 const { BotManager } = require('../runtime/BotManager');
+const { HeapPressureGuard } = require('../runtime/HeapPressureGuard');
 const { InstanceService } = require('../config/InstanceService');
 const { applyProtocolGuardHotfix } = require('../legacy/assn/protocol-guard-hotfix');
 const { MemoryLogService } = require('../logging/MemoryLogService');
@@ -15,7 +16,7 @@ const { InstanceLifecycleLogService, LIFECYCLE_EVENTS } = require('../logging/In
 const { EventThresholdTracker } = require('../notifications/EventThresholdTracker');
 const { summarizeError } = require('../util/redact');
 
-const MULTIBOT_VERSION = 'V26.4.90-AttackUpdate';
+const MULTIBOT_VERSION = 'V26.4.91-AttackUpdate';
 
 // 录像子系统(flashback-recorder)自身的异常不应牵连 bot:
 // 它既不该触发"全量重启所有 bot", 也不该让进程硬退出而不关闭连接
@@ -242,6 +243,13 @@ class MultibotApp {
       botManager: this.botManager,
       config: this.masterConfig.diagnostics ? this.masterConfig.diagnostics.memoryLogger : null
     });
+    // 堆压看护: 堆接近 V8 上限时只重启"最重"的那个 bot, 而不是让全部 bot 被服务端 RST
+    this.heapPressureGuard = new HeapPressureGuard({
+      botManager: this.botManager,
+      notifier: this.botManager.barkNotifier || null,
+      logger: null,
+      config: this.masterConfig.heapPressureGuard
+    });
     this.apiAccessLogService = new ApiAccessLogService({
       appRoot: this.appRoot,
       config: this.masterConfig.diagnostics ? this.masterConfig.diagnostics.apiAccessLogger : null
@@ -264,6 +272,7 @@ class MultibotApp {
     await this.botManager.start();
     this.aggregateLogService.start();
     this.memoryLogService.start();
+    this.heapPressureGuard.start();
 
     console.log(
       `[MULTIBOT] API listening on http://${this.masterConfig.api.host}:${this.masterConfig.api.port}`
@@ -286,6 +295,10 @@ class MultibotApp {
 
       if (this.memoryLogService) {
         this.memoryLogService.stop(reason);
+      }
+
+      if (this.heapPressureGuard) {
+        this.heapPressureGuard.stop();
       }
     }
   }

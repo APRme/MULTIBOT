@@ -165,6 +165,24 @@ legacy 显式 bot 没有 `default.config.json` 时，就只剩：
 - 这是 `mineflayer` 协议层热修复相关配置
 - 当前仓库模板里通常会把 `logParseErrors` 关掉来降低噪声，但代码默认仍是 `true`
 
+### 2.2.1 `heapPressureGuard`
+
+堆压看护：当进程堆接近 V8 上限时，**只重启"最重"的那一个 bot** 把内存还回去，而不是让全部 bot 一起被服务端 RST（实测后者表现为“每 80 分钟 9 个全掉一次”）。
+
+| 字段 | 类型 | 代码默认 | 说明 |
+| --- | --- | --- | --- |
+| `heapPressureGuard.enabled` | boolean | `false` | 总开关（**代码默认关闭**，需要显式打开） |
+| `heapPressureGuard.intervalMs` | integer | `10000` | 采样间隔，复用 `process.memoryUsage()` |
+| `heapPressureGuard.thresholdRatio` | number | `0.9` | `heapUsed / heap_size_limit` 达到该比例即算堆压 |
+| `heapPressureGuard.consecutiveSamples` | integer | `3` | 连续多少次超阈值才动作（防抖动） |
+| `heapPressureGuard.cooldownMs` | integer | `600000` | 两次动作之间的最小间隔 |
+
+说明：
+
+- 嫌疑度 = `实体表条目数 × 100000 + 该连接累计入站字节`；只会挑 `state=online` 且支持 `restart()` 的实例
+- 动作是 `runtime.restart('heap_pressure')`（正常走一次重连），并推送一条 `heapPressure` 通知事件
+- 没有在线 bot 时只告警、不动作；阈值/冷却都可通过本段覆盖
+
 ### 2.3 `diagnostics`
 
 #### `diagnostics.cpuProfileOnExit`
@@ -898,6 +916,19 @@ ServerOwner
 | `behavior.enableResourcePack` | boolean | `false` | 是否接受服务器资源包 |
 | `behavior.physicsStandby` | boolean | `false` | 挂机省电：空闲时关闭 mineflayer 物理模拟（`bot.physicsEnabled=false`），移动/骑乘/蹲下时自动恢复 |
 | `behavior.lockAfterExpireCommand` | string | `/home` | 锁**自然到期**后自动执行的命令（游戏内命令需带 `/`；空字符串 `""` = 禁用）。手动 `unlock` 不触发；到期时 bot 不在线则记为待执行，恢复上线后补执行一次 |
+| `behavior.entityPrune` | object | 见下 | 实体表兜底清扫，**仅完整模式（`entityHandling: true`）生效**。mineflayer 只在 `entity_destroy` 时删实体，没有距离/TTL 兜底，实体洪水场景（刷怪/世吞/掉落物密集）会让 `bot.entities` 无界增长，最终把进程堆顶到上限 |
+
+`behavior.entityPrune` 子字段：
+
+| 字段 | 类型 | 代码默认 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | 是否启用清扫 |
+| `intervalMs` | number | `30000` | 扫描间隔 |
+| `maxDistance` | number | `96` | 距 `bot.entity` 超过该距离的实体直接删除（服务端早已不再追踪，不会再有任何包） |
+| `itemTtlMs` | number | `300000` | 掉落物实体存活超过该时长即删除（原版 5 分钟必消失） |
+| `minCountToPrune` | number | `200` | 实体数低于该值时整轮跳过，避免正常场景反复抖动 |
+| `maxRemovalsPerSweep` | number | `20000` | 单轮最多删除数量，防止一次卡太久 |
+| `logIntervalMs` | number | `300000` | 有删除时写日志的最小间隔 |
 
 说明：
 
