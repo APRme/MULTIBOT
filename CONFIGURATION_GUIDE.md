@@ -453,6 +453,8 @@ node .\console-connector.js --bot-id example_bot --api-base http://127.0.0.1:180
 | `serverAllOffline` | 同一 `host:port` 下期望运行的 bot 全部离线 | critical | 持续 `offlineMs` 2 分钟；`minBots` 2 |
 | `restartExhausted` | 自动重连次数用尽，已停止重连 | critical | 冷却 10 分钟 |
 | `botStuck` | 期望运行但非在线，且超过阈值没有进展（判定基准取“最近一次活动”与“本次启动起点”中较晚者，且期间没有待执行的重连；手动停止很久后重新启动不会被误判） | critical | `stuckMs` 30 分钟 |
+| `massDisconnect` | 时间窗内**不同 bot** 的掉线数达到阈值（单只掉线不通知；一次掉一串通常是服务端/网络/进程内存出大问题） | critical | `windowMs` 30 秒 / `minBots` 3 / 冷却 10 分钟 |
+| `heapPressure` | 进程堆占用达到 `heap_size_limit` 的比例阈值并连续命中（见 `heapPressureGuard`） | critical | 90% / 连续 3 次 / 冷却 10 分钟 |
 | `logFileTooLarge` | `logs/` 下单文件超过阈值 | active | `maxBytes` 1GB；每 `checkIntervalMs` 1 小时扫一次 |
 | `apiAuthFailure` | 同一来源的 API 认证失败次数 | critical | `threshold` 10 次 / `windowMs` 10 分钟 |
 | `pushFailing` | 推送自身连续失败 | active | `threshold` 3 次 |

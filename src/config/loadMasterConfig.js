@@ -445,6 +445,8 @@ const NOTIFICATION_EVENT_SPECS = {
   restartExhausted: { cooldownMs: 600000 },
   botStuck: { stuckMs: 1800000, cooldownMs: 1800000 },
   heapPressure: { cooldownMs: 600000 },
+  // 批量掉线: 窗口内 >=minBots 只不同 bot 掉线就推送一次
+  massDisconnect: { windowMs: 30000, minBots: 3, cooldownMs: 600000 },
   logFileTooLarge: { maxBytes: 1073741824, checkIntervalMs: 3600000, cooldownMs: 21600000 },
   apiAuthFailure: { threshold: 10, windowMs: 600000, cooldownMs: 1800000 },
   pushFailing: { threshold: 3, cooldownMs: 1800000 }

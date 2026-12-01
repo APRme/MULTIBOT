@@ -434,6 +434,10 @@ class BotRuntime {
     this.broadcastService = options.broadcastService || null;
     this.aggregateLogService = options.aggregateLogService || null;
     this.lifecycleLogService = options.lifecycleLogService || null;
+    // 掉线上报(供 BotManager 做"批量掉线"判定与通知); 无回调时静默跳过
+    this.onBotDisconnect = typeof options.onBotDisconnect === 'function'
+      ? options.onBotDisconnect
+      : null;
     this.chatConsoleCoordinator = options.chatConsoleCoordinator || null;
     this.protocolGuardConfig = options.protocolGuardConfig || {};
     this.diagnosticsConfig = options.diagnosticsConfig || {};
@@ -2549,6 +2553,18 @@ class BotRuntime {
       reason: disconnectReason,
       detail: `endReason=${endReasonText}${endContext}`
     });
+    // 上报断线事件(仅用于"批量掉线"聚合判定/通知), 任何异常都不影响生命周期
+    if (this.onBotDisconnect) {
+      try {
+        this.onBotDisconnect({
+          botId: this.config.id,
+          reason: disconnectReason,
+          endReason: endReasonText,
+          serverDir: this.config.serverDir
+        });
+      } catch (error) {
+      }
+    }
     this.clearLegacyAutoRestartTimer();
     await this.finalizeEndedBot(endedBot, 'end', { publishStopped: false, endedAt });
 

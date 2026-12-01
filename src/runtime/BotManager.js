@@ -1,6 +1,7 @@
 const path = require('path');
 const { BotRuntime } = require('./BotRuntime');
 const { NotificationWatcher } = require('./NotificationWatcher');
+const { MassDisconnectTracker } = require('./MassDisconnectTracker');
 const { BroadcastService } = require('../control/BroadcastService');
 const { ChatConsoleCoordinator } = require('../logging/ChatConsoleCoordinator');
 const { BarkNotifier } = require('../notifications/bark/BarkNotifier');
@@ -54,6 +55,10 @@ class BotManager {
           }
         }
       }
+    });
+    // 批量掉线判定: 单只掉线不通知, 一次掉一串(默认 30s 内 >=3 只)才推送
+    this.massDisconnectTracker = new MassDisconnectTracker({
+      config: this.notificationsConfig?.events?.massDisconnect
     });
 
     for (const botConfig of this.masterConfig.bots) {
@@ -113,6 +118,8 @@ class BotManager {
       protocolErrorLogPath: path.join(this.masterConfig?.appRoot || process.cwd(), 'logs', 'protocol-errors.log'),
       diagnosticsConfig: this.diagnosticsConfig,
       barkNotifier: this.barkNotifier,
+      // 批量掉线: 每次有 bot 断开就上报, 由 BotManager 按时间窗聚合
+      onBotDisconnect: (info) => this.handleBotDisconnect(info),
       loggerBufferSize: Math.max(500, Number.parseInt(this.consoleConnectorConfig?.historyLimit, 10) || 0)
     });
   }
@@ -219,6 +226,49 @@ class BotManager {
 
   listBots() {
     return Array.from(this.runtimes.values()).map((runtime) => runtime.getSummary());
+  }
+
+  // 批量掉线: 窗口内"不同 bot"的掉线数达到阈值时推送一次。
+  // 单只掉线是常态(自动重连), 不值得打扰; 一次掉一串通常意味着服务端/网络/进程内存出了大问题。
+  handleBotDisconnect(info = {}) {
+    if (!this.massDisconnectTracker) return null;
+
+    const botId = info && info.botId ? String(info.botId) : 'unknown';
+    const reason = info && info.reason ? String(info.reason) : '';
+    let result;
+    try {
+      result = this.massDisconnectTracker.record(botId, reason);
+    } catch (error) {
+      return null;
+    }
+
+    if (!result || result.triggered !== true) {
+      return result;
+    }
+
+    const botsText = result.bots.join(', ');
+    const windowSeconds = Math.round(result.windowMs / 1000);
+    console.warn(`[MULTIBOT][notify] 批量掉线 ${result.count} 只 / ${windowSeconds}s: ${botsText}`);
+
+    if (this.barkNotifier && typeof this.barkNotifier.notifyEvent === 'function') {
+      try {
+        const promise = this.barkNotifier.notifyEvent({
+          type: 'massDisconnect',
+          key: 'mass:disconnect',
+          severity: 'critical',
+          title: 'MULTIBOT Downdetector',
+          body: `MULTIBOT 批量掉线: ${windowSeconds}s 内 ${result.count} 只 (${botsText})`
+            + (reason ? ` 最近原因: ${reason}` : ''),
+          label: null
+        });
+        if (promise && typeof promise.catch === 'function') {
+          promise.catch(() => null);
+        }
+      } catch (error) {
+      }
+    }
+
+    return result;
   }
 
   getBotDiagnostics() {
