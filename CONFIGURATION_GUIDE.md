@@ -334,48 +334,7 @@ legacy 显式 bot 没有 `default.config.json` 时，就只剩：
 
 ---
 
-### 2.8 `consoleConnector`
-
-这个配置块也是写在 `multibot.config.json` 顶层，用来控制“单实例瘦终端连接器”首次接入时能拿到多少历史日志。
-
-```json
-{
-  "consoleConnector": {
-    "historyLimit": 300
-  }
-}
-```
-
-| 字段 | 类型 | 代码默认 | 说明 |
-| --- | --- | --- | --- |
-| `consoleConnector.historyLimit` | integer | `300` | 单个连接器首次接入某个 bot 时，后端返回的历史日志最大条数 |
-
-说明：
-
-- 这是 **后端配置**，不是 bot 配置
-- 缺省值是 `300`
-- 非法值、`0`、负数都会回落到 `300`
-- 这个值只影响 `GET /api/bots/:id/console-stream` 的 `bootstrap.logs`
-- 为了保证历史日志够用，runtime logger ring buffer 会至少保留 `max(500, historyLimit)` 条
-
-连接器启动方式固定为命令行参数：
-
-```powershell
-node .\console-connector.js --bot-id example_bot --api-base http://127.0.0.1:18080 --token change-me
-```
-
-可选参数：
-
-- `--sender <name>`
-  - 默认 `panel_connector`
-
-当前明确不支持：
-
-- 环境变量读取 `apiBase`
-- 环境变量读取 `token`
-- 本地连接器配置文件
-
-### 2.9 `notifications`
+### 2.8 `notifications`
 
 这个配置块写在 `multibot.config.json` 顶层，用来开关“关键事件推送到手机（Bark）”。默认**关闭**，不配置就完全不推送。
 
@@ -1369,9 +1328,6 @@ ServerOwner
     "port": 18080,
     "token": "change-me"
   },
-  "consoleConnector": {
-    "historyLimit": 300
-  },
   "defaults": {
     "auth": "microsoft",
     "version": "1.21.11",
@@ -1645,24 +1601,6 @@ example_friend
 - 修改 `config.json` / `default.config.json` 后，通常应走实例同步路径，或重启整个 `MULTIBOT`
 - 单纯某些旧语义下的普通 `restart`，不一定代表“重新从磁盘全量扫描所有配置”
 
-### 6.4 关于单实例瘦终端连接器
-
-- 如果你想把旧单实例面板进程改成“远程控制台”，看的是：
-  - `multibot.config.json -> consoleConnector.historyLimit`
-- 这个配置决定的是：
-  - 单实例连接器首次接入某个 bot 时，后端最多回放多少条历史日志
-- 当前默认值：
-  - `historyLimit = 300`
-- 连接器启动方式固定是：
-  - `node .\console-connector.js --bot-id <id> --api-base <url> --token <token>`
-- 当前不支持：
-  - 环境变量注入 `apiBase`
-  - 环境变量注入 `token`
-  - 本地连接器配置文件
-- 连接器离线时输入 `/start`：
-  - 会先立即尝试重连后端
-  - 重连成功后再调用后端 `start`
-  - 若仍连不上，则直接提示失败，不缓存命令
 ## 7. 完整示范配置目录
 
 `MULTIBOT/examples/full-config-example/` 提供了一套可直接对照的完整示范：

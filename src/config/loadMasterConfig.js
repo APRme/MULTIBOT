@@ -424,14 +424,6 @@ function normalizeAggregateLoggingConfig(rawConfig) {
   };
 }
 
-function normalizeConsoleConnectorConfig(rawConfig) {
-  const source = isPlainObject(rawConfig) ? rawConfig : {};
-
-  return {
-    historyLimit: normalizePositiveInteger(source.historyLimit, 300)
-  };
-}
-
 // 通知事件默认阈值/冷却: 每类事件可单独开关, enabled(总开关)缺省为开。
 // 说明见 bark.log: 只有真正发出去的事件才受 cooldownMs 冷却, 冷却期内同类事件被折叠计数。
 const NOTIFICATION_EVENT_SPECS = {
@@ -801,7 +793,6 @@ function loadMasterConfig(options = {}) {
   const heapPressureGuard = normalizeHeapPressureGuardConfig(raw.heapPressureGuard);
   const diagnostics = normalizeDiagnosticsConfig(raw.diagnostics);
   const aggregateLogging = normalizeAggregateLoggingConfig(raw.aggregateLogging);
-  const consoleConnector = normalizeConsoleConnectorConfig(raw.consoleConnector);
   const notifications = normalizeNotificationsConfig(raw.notifications);
   const explicitBots = loadExplicitBots({
     rawBots: Array.isArray(raw.bots) ? raw.bots : [],
@@ -848,7 +839,6 @@ function loadMasterConfig(options = {}) {
     heapPressureGuard,
     diagnostics,
     aggregateLogging,
-    consoleConnector,
     notifications,
     defaults,
     bots: combinedBots
@@ -860,7 +850,6 @@ module.exports = {
   normalizeProtocolGuardConfig,
   normalizeDiagnosticsConfig,
   normalizeAggregateLoggingConfig,
-  normalizeConsoleConnectorConfig,
   normalizeNotificationsConfig,
   normalizeNotificationEvents,
   NOTIFICATION_EVENT_SPECS,

@@ -16,7 +16,7 @@ const { InstanceLifecycleLogService, LIFECYCLE_EVENTS } = require('../logging/In
 const { EventThresholdTracker } = require('../notifications/EventThresholdTracker');
 const { summarizeError } = require('../util/redact');
 
-const MULTIBOT_VERSION = 'V26.4.92-AttackUpdate';
+const MULTIBOT_VERSION = 'V26.4.93-AttackUpdate';
 
 // 录像子系统(flashback-recorder)自身的异常不应牵连 bot:
 // 它既不该触发"全量重启所有 bot", 也不该让进程硬退出而不关闭连接
@@ -235,7 +235,6 @@ class MultibotApp {
       sessionService: this.sessionService,
       aggregateLogService: this.aggregateLogService,
       lifecycleLogService: this.lifecycleLogService,
-      consoleConnectorConfig: this.masterConfig.consoleConnector,
       diagnosticsConfig: this.masterConfig.diagnostics
     });
     this.memoryLogService = new MemoryLogService({
@@ -264,7 +263,6 @@ class MultibotApp {
       eventStream: this.eventStream,
       instanceService: this.instanceService,
       accessLogService: this.apiAccessLogService,
-      consoleConnectorConfig: this.masterConfig.consoleConnector,
       barkNotifier: this.botManager.barkNotifier || null
     });
 

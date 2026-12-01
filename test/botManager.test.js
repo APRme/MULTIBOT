@@ -208,9 +208,7 @@ test('BotManager grows logger buffer for console connector history', () => {
     masterConfig: {
       bots: [createBotConfig(tempRoot)]
     },
-    consoleConnectorConfig: {
-      historyLimit: 800
-    },
+    loggerBufferSize: 800,
     sessionService: {
       load() { return null; },
       save() {},

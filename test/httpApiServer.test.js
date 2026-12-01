@@ -368,9 +368,7 @@ test('HttpApiServer bootstraps global event stream with recent bot logs', async 
       port: 0,
       token: 'test-token'
     },
-    consoleConnectorConfig: {
-      historyLimit: 2
-    },
+    historyLimit: 2,
     botManager: {
       listBots() {
         return [
@@ -595,9 +593,7 @@ test('HttpApiServer exposes bot console stream bootstrap metadata', async () => 
       port: 0,
       token: 'test-token'
     },
-    consoleConnectorConfig: {
-      historyLimit: 2
-    },
+    historyLimit: 2,
     botManager: {
       listBots() {
         return [];

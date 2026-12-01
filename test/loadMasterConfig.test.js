@@ -116,9 +116,6 @@ test('loadMasterConfig resolves MULTIBOT sessions dir', () => {
     chatBatchWindowMs: 100,
     playerListIntervalMinutes: 1
   });
-  assert.deepEqual(masterConfig.consoleConnector, {
-    historyLimit: 300
-  });
 });
 
 test('loadMasterConfig validates diagnostics.cpuProfileOnExit', () => {
@@ -401,91 +398,6 @@ test('loadMasterConfig falls back invalid restart jitter values to defaults', ()
   assert.equal(masterConfig.bots[0].checkTimeoutInterval, 30000);
 });
 
-test('loadMasterConfig normalizes console connector history limit', () => {
-  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-console-connector-'));
-  const appRoot = path.join(repoRoot, 'tests', 'MULTIBOT');
-  const configPath = path.join(appRoot, 'multibot.config.json');
-
-  fs.mkdirSync(path.join(repoRoot, 'ASSN', 'example_bot'), { recursive: true });
-  fs.mkdirSync(appRoot, { recursive: true });
-
-  fs.writeFileSync(configPath, JSON.stringify({
-    api: {
-      host: '127.0.0.1',
-      port: 18080,
-      token: 'test-token'
-    },
-    consoleConnector: {
-      historyLimit: 800
-    },
-    bots: [
-      {
-        id: 'apr-m',
-        accountDir: 'example_bot',
-        host: 'example.org',
-        port: 25565,
-        username: 'account@example.com',
-        email: 'account@example.com'
-      }
-    ],
-    discovery: {
-      enabled: false
-    }
-  }), 'utf8');
-
-  const masterConfig = loadMasterConfig({
-    configPath,
-    repoRoot,
-    appRoot
-  });
-
-  assert.deepEqual(masterConfig.consoleConnector, {
-    historyLimit: 800
-  });
-});
-
-test('loadMasterConfig falls back invalid console connector history limit', () => {
-  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-console-connector-invalid-'));
-  const appRoot = path.join(repoRoot, 'tests', 'MULTIBOT');
-  const configPath = path.join(appRoot, 'multibot.config.json');
-
-  fs.mkdirSync(path.join(repoRoot, 'ASSN', 'example_bot'), { recursive: true });
-  fs.mkdirSync(appRoot, { recursive: true });
-
-  fs.writeFileSync(configPath, JSON.stringify({
-    api: {
-      host: '127.0.0.1',
-      port: 18080,
-      token: 'test-token'
-    },
-    consoleConnector: {
-      historyLimit: 0
-    },
-    bots: [
-      {
-        id: 'apr-m',
-        accountDir: 'example_bot',
-        host: 'example.org',
-        port: 25565,
-        username: 'account@example.com',
-        email: 'account@example.com'
-      }
-    ],
-    discovery: {
-      enabled: false
-    }
-  }), 'utf8');
-
-  const masterConfig = loadMasterConfig({
-    configPath,
-    repoRoot,
-    appRoot
-  });
-
-  assert.deepEqual(masterConfig.consoleConnector, {
-    historyLimit: 300
-  });
-});
 
 test('loadMasterConfig normalizes protocol guard overrides', () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multibot-protocol-guard-'));

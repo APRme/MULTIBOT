@@ -31,7 +31,8 @@ class BotManager {
     this.sessionService = options.sessionService;
     this.aggregateLogService = options.aggregateLogService || null;
     this.lifecycleLogService = options.lifecycleLogService || null;
-    this.consoleConnectorConfig = options.consoleConnectorConfig || null;
+    // 每只 bot 控制台日志的环形缓冲上限
+    this.loggerBufferSize = Math.max(500, Number.parseInt(options.loggerBufferSize, 10) || 0);
     this.diagnosticsConfig = options.diagnosticsConfig || this.masterConfig?.diagnostics || {};
     this.notificationsConfig = options.notificationsConfig || this.masterConfig?.notifications || null;
     this.runtimes = new Map();
@@ -120,7 +121,7 @@ class BotManager {
       barkNotifier: this.barkNotifier,
       // 批量掉线: 每次有 bot 断开就上报, 由 BotManager 按时间窗聚合
       onBotDisconnect: (info) => this.handleBotDisconnect(info),
-      loggerBufferSize: Math.max(500, Number.parseInt(this.consoleConnectorConfig?.historyLimit, 10) || 0)
+      loggerBufferSize: this.loggerBufferSize
     });
   }
 

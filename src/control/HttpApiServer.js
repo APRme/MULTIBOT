@@ -14,7 +14,10 @@ class HttpApiServer {
     this.eventStream = options.eventStream;
     this.instanceService = options.instanceService || null;
     this.accessLogService = options.accessLogService || null;
-    this.consoleConnectorConfig = options.consoleConnectorConfig || {};
+    // 每只 bot 回放给前端的历史日志条数上限
+    this.historyLimit = Number.parseInt(options.historyLimit, 10) > 0
+      ? Number.parseInt(options.historyLimit, 10)
+      : 300;
     this.barkNotifier = options.barkNotifier || null;
     this.authFailureTrackers = new Map();
     this.server = null;
@@ -146,9 +149,7 @@ class HttpApiServer {
   }
 
   getHistoryLimit() {
-    return Number.parseInt(this.consoleConnectorConfig.historyLimit, 10) > 0
-      ? Number.parseInt(this.consoleConnectorConfig.historyLimit, 10)
-      : 300;
+    return this.historyLimit;
   }
 
   getSessionInfo() {

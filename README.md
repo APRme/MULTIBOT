@@ -5,7 +5,6 @@
 核心能力：
 
 - **多实例管理**：通过 `BOTS/<server>/<bot>` 目录发现集中管理任意数量的 bot 实例，支持启动、停止、重启与断线自动重连
-- **多种控制方式**：游戏内 whisper 私聊命令、HTTP API、SSE 事件流，以及 `console-connector` 控制台连接器
 - **挂机与行为**：移动、挖掘、放置、钓鱼、进食、攻击、骑乘、脚本调度等按配置启用的行为能力
 - **物品与容器**：背包查看/移动、箱子存取、快捷栏切换
 - **录制回放接口**：支持加载本地可选录制器
@@ -88,7 +87,6 @@
 - `diagnostics.memoryDetails`
 - `diagnostics.apiAccessLogger`
 - `aggregateLogging`
-- `consoleConnector.historyLimit`
 - `checkTimeoutInterval`
 - `restartOnDisconnect`
 - `restartDelayMs` / `restartJitterMs`
@@ -530,7 +528,6 @@ cd MULTIBOT
 - 每 bot 详细内存诊断开关：`diagnostics.memoryDetails.enabled`
 - API 访问日志：`diagnostics.apiAccessLogger.filePath`
 - 服务端聚合日志：`aggregateLogging`
-- 单实例瘦终端历史日志上限：`consoleConnector.historyLimit`
 
 如果你想启用按 `serverDir` 聚合的聊天日志与玩家列表日志：
 
@@ -568,53 +565,6 @@ cd MULTIBOT
 ```
 
 这会抑制例如 `PartialReadError: Read error for undefined : varint is too big: 70` 以及已忽略的同类协议解析警告输出，但不会关闭正常的连接/踢出/启动超时错误。
-
-## 单实例瘦终端连接器
-
-现在可以把旧单实例进程改成一个只负责“连后端、显示日志、转发控制台输入”的轻量连接器。
-
-它的边界是：
-
-- 不自己登录 Minecraft
-- 不自己运行 bot 逻辑
-- 只连接 `MULTIBOT` 后端里某一个 bot
-- 只负责历史日志、实时日志、控制台输入转发和 `/start`
-
-启动方式只支持命令行参数，不支持环境变量：
-
-```powershell
-cd MULTIBOT
-node .\console-connector.js --bot-id example_bot --api-base http://127.0.0.1:18080 --token change-me
-```
-
-可选参数：
-
-- `--sender <name>`
-  - 默认 `panel_connector`
-
-后端历史日志上限由 `MULTIBOT/multibot.config.json` 控制：
-
-```json
-{
-  "consoleConnector": {
-    "historyLimit": 300
-  }
-}
-```
-
-语义说明：
-
-- 连接器首次连上某个 bot 时，会打印最多 `historyLimit` 条历史日志
-- 如果只是同一个后端进程内的短暂断线重连，不会重复打印这批历史日志
-- 如果后端整个进程重启了，连接器会把新的历史日志再打印一次
-- 后端断开时，连接器只打印一次“实例已离线”，然后在后台持续重连
-- 离线时输入 `/start`
-  - 会先立即尝试重连后端
-  - 连上后调用 `POST /api/bots/:id/start`
-  - 连不上则直接提示失败，不缓存命令
-- 离线时输入其他内容
-  - 不缓存
-  - 直接提示“后端未连接，无法发送控制台输入”
 
 ## 配置生效说明
 
